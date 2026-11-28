@@ -1,0 +1,6 @@
+{
+  "name": "CookStart",
+  "description": "Step-by-step easy cooking guide and recipes for beginner cooks with timers, ingredient scaling, kitchen tips, and pantry search.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
