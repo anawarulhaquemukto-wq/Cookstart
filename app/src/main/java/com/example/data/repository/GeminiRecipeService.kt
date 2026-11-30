@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import com.example.R
+import com.example.data.model.DietaryClassifier
+import com.example.data.model.DietaryPreference
 import com.example.data.model.Difficulty
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
@@ -39,6 +41,9 @@ data class AiRecipeSuggestion(
 ) {
   val totalTimeMinutes: Int get() = prepTimeMinutes + cookTimeMinutes
 
+  val dietaryTags: Set<DietaryPreference>
+    get() = DietaryClassifier.matchingPreferences(title, sourceLabel, ingredients)
+
   val pantryMatchPercent: Int
     get() {
       val total = keyPantryItems.size
@@ -76,14 +81,16 @@ interface GeminiRecipeService {
     query: String,
     currentPantry: Set<String>,
     maxMinutes: Int? = null,
-    difficulty: Difficulty? = null
+    difficulty: Difficulty? = null,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
   ): List<AiRecipeSuggestion>
 
   suspend fun suggestRecipes(
     query: String,
     currentPantry: Set<String>,
     maxMinutes: Int? = null,
-    difficulty: Difficulty? = null
+    difficulty: Difficulty? = null,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
   ): Result<List<AiRecipeSuggestion>>
 }
 
@@ -872,6 +879,209 @@ class CuratedGeminiRecipeService(
       ),
       keyPantryItems = listOf("Olive Oil", "Lemon", "Garlic", "Salt", "Peanut Butter"),
       geminiChefTip = "Gemini Insight: Blending for a full 2 minutes with a splash of ice water transforms canned chickpeas into cloud-soft cafe hummus."
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_vegan_chickpea_spinach_curry",
+      title = "15-Min Creamy Coconut Chickpea & Spinach Curry",
+      tagline = "Rich, comforting 100% plant-based and gluten-free chickpea curry simmered in coconut milk.",
+      category = RecipeCategory.ONE_PAN,
+      difficulty = Difficulty.SUPER_EASY,
+      prepTimeMinutes = 5,
+      cookTimeMinutes = 10,
+      baseServings = 2,
+      imageRes = R.drawable.img_recipe_stirfry,
+      equipment = listOf("Medium skillet or pot", "Wooden spoon", "Can opener"),
+      ingredients = listOf(
+        RecipeIngredient("Canned Chickpeas", 1.0, "can (15 oz)", "drained and rinsed"),
+        RecipeIngredient("Coconut Milk", 1.0, "cup", "full-fat canned gives richest sauce"),
+        RecipeIngredient("Fresh Spinach", 2.0, "cups", "wilts right into the warm curry"),
+        RecipeIngredient("Garlic", 2.0, "cloves", "minced"),
+        RecipeIngredient("Olive Oil", 1.0, "tbsp", "for sautéing"),
+        RecipeIngredient("Curry Powder", 1.5, "tsp", "mild or medium"),
+        RecipeIngredient("Salt & Black Pepper", 0.5, "tsp", "to taste")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Bloom Curry Powder & Garlic",
+          instruction = "Warm olive oil in skillet over MEDIUM heat. Add minced garlic and curry powder and stir for 45 seconds until fragrant.",
+          visualCue = "Spices darken slightly and smell warmly toasted.",
+          timerSeconds = 45,
+          equipmentNeeded = "Skillet, Spoon",
+          stepIngredients = listOf("Olive Oil", "Garlic", "Curry Powder"),
+          techniqueName = "Blooming Spices",
+          quickTip = "Toasting spices in warm oil for 30-45 seconds unlocks fat-soluble aromas you never get by dumping spices into water."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Simmer Chickpeas & Wilt Spinach",
+          instruction = "Pour in coconut milk, chickpeas, salt, and pepper. Simmer gently for 7 minutes until thickened. Stir in spinach for 1 minute until bright emerald.",
+          visualCue = "Creamy golden curry sauce with tender wilted greens.",
+          timerSeconds = 480,
+          equipmentNeeded = "Skillet",
+          stepIngredients = listOf("Coconut Milk", "Chickpeas", "Spinach", "Salt"),
+          techniqueName = "Gentle Coconut Simmer",
+          quickTip = "Keep the heat on medium-low so coconut milk simmers smoothly without separating."
+        )
+      ),
+      mistakesToAvoid = listOf(
+        "Boiling coconut milk furiously on high heat."
+      ),
+      whyThisWorks = "Full-fat coconut milk creates dairy-free velvety richness while spiced chickpeas bring hearty plant protein.",
+      flavorFixers = listOf("Finish with a squeeze of fresh lime or lemon juice."),
+      keyPantryItems = listOf("Garlic", "Olive Oil", "Salt", "Black Pepper"),
+      geminiChefTip = "Gemini Insight: This one-pan meal is naturally Vegan, Dairy-Free, Gluten-Free, and packed with plant protein."
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_vegan_crispy_tofu_broccoli",
+      title = "Crispy Garlic Sesame Tofu & Broccoli",
+      tagline = "Low-carb, gluten-free, and 100% vegan crispy skillet meal ready in 15 minutes.",
+      category = RecipeCategory.QUICK_15,
+      difficulty = Difficulty.EASY,
+      prepTimeMinutes = 5,
+      cookTimeMinutes = 10,
+      baseServings = 2,
+      imageRes = R.drawable.img_recipe_stirfry,
+      equipment = listOf("Non-stick or cast-iron skillet", "Paper towels", "Spatula"),
+      ingredients = listOf(
+        RecipeIngredient("Extra-Firm Tofu", 250.0, "g", "pressed dry and cubed"),
+        RecipeIngredient("Broccoli Florets", 2.0, "cups", "bite-sized"),
+        RecipeIngredient("Tamari (Gluten-Free Soy Sauce)", 1.5, "tbsp", "savory glaze"),
+        RecipeIngredient("Olive Oil or Sesame Oil", 1.5, "tbsp", "for crisping"),
+        RecipeIngredient("Garlic", 2.0, "cloves", "minced"),
+        RecipeIngredient("Black Pepper", 0.25, "tsp", "to taste")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Press & Sear Tofu Cubes",
+          instruction = "Pat tofu dry with paper towels. Heat 1 tbsp oil over MEDIUM-HIGH and sear tofu undisturbed 3 minutes per side until crisp golden.",
+          visualCue = "Golden crisp crust forms cleanly on tofu edges.",
+          timerSeconds = 360,
+          equipmentNeeded = "Skillet, Paper towel",
+          stepIngredients = listOf("Extra-Firm Tofu", "Oil"),
+          techniqueName = "Dry-Pan Tofu Crisp",
+          quickTip = "Pressing excess water out of tofu with paper towels for 2 minutes stops splattering and guarantees crisp edges."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Toss Broccoli, Garlic & Tamari",
+          instruction = "Add broccoli and 2 tbsp water; cover 2 minutes to steam bright green. Uncover, add garlic and tamari, and toss 1 minute until glazed.",
+          visualCue = "Vibrant green florets and glossy savory-coated tofu.",
+          timerSeconds = 180,
+          equipmentNeeded = "Skillet, Lid",
+          stepIngredients = listOf("Broccoli", "Garlic", "Tamari"),
+          techniqueName = "Sear & Steam Glaze",
+          quickTip = "Using gluten-free tamari instead of regular soy sauce gives full umami with zero gluten or added sugar."
+        )
+      ),
+      mistakesToAvoid = listOf("Stirring tofu too early before a golden crust forms."),
+      whyThisWorks = "Removing surface moisture lets plant protein caramelize cleanly in a single pan.",
+      flavorFixers = listOf("Sprinkle toasted sesame seeds or crushed red pepper flakes."),
+      keyPantryItems = listOf("Broccoli", "Garlic", "Olive Oil", "Black Pepper"),
+      geminiChefTip = "Gemini Insight: Naturally Vegan, Gluten-Free, Dairy-Free, Low-Carb, and High-Protein all in one crisp 15-minute skillet!"
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_low_carb_herb_garlic_salmon",
+      title = "Pan-Seared Garlic Herb Salmon & Zucchini",
+      tagline = "High-protein, low-carb, gluten-free, and dairy-free skillet dinner with crisp golden skin.",
+      category = RecipeCategory.ONE_PAN,
+      difficulty = Difficulty.EASY,
+      prepTimeMinutes = 4,
+      cookTimeMinutes = 8,
+      baseServings = 2,
+      imageRes = R.drawable.img_recipe_stirfry,
+      equipment = listOf("Non-stick or stainless skillet", "Fish spatula or wide spatula", "Paper towels"),
+      ingredients = listOf(
+        RecipeIngredient("Salmon Fillets", 2.0, "fillets", "pat dry"),
+        RecipeIngredient("Zucchini", 1.0, "medium", "sliced into half-moons"),
+        RecipeIngredient("Olive Oil", 1.5, "tbsp", "for searing"),
+        RecipeIngredient("Garlic", 2.0, "cloves", "minced"),
+        RecipeIngredient("Lemon Juice", 1.0, "tbsp", "freshly squeezed"),
+        RecipeIngredient("Salt & Black Pepper", 0.5, "tsp", "to taste")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Season & Sear Salmon",
+          instruction = "Pat salmon completely dry and season with salt and pepper. Sear in warm olive oil over MEDIUM-HIGH for 4 minutes undisturbed, then flip for 2-3 minutes.",
+          visualCue = "Opaque flaky pink sides with crisp golden crust.",
+          timerSeconds = 360,
+          equipmentNeeded = "Skillet, Spatula",
+          stepIngredients = listOf("Salmon", "Olive Oil", "Salt", "Black Pepper"),
+          techniqueName = "Crisp Fish Searing",
+          quickTip = "Press gently on the fillet with your spatula for the first 10 seconds so it stays flat and crisps evenly."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Sauté Zucchini & Lemon Garlic",
+          instruction = "Move salmon to plate. Toss zucchini and garlic in the warm pan for 2 minutes until tender-crisp, splash with lemon juice, and serve alongside salmon.",
+          visualCue = "Bright fragrant zucchini with zesty lemon aroma.",
+          timerSeconds = 120,
+          equipmentNeeded = "Skillet",
+          stepIngredients = listOf("Zucchini", "Garlic", "Lemon Juice"),
+          techniqueName = "Quick Pan Deglaze",
+          quickTip = "Fresh lemon juice lifts the pan flavors and cuts through rich salmon effortlessly."
+        )
+      ),
+      mistakesToAvoid = listOf("Overcooking salmon until dry and chalky."),
+      whyThisWorks = "Quick pan-searing locks in omega-rich moisture while fresh lemon keeps it bright without heavy sauces.",
+      flavorFixers = listOf("Add chopped fresh dill or parsley right before serving."),
+      keyPantryItems = listOf("Olive Oil", "Garlic", "Lemon", "Salt", "Black Pepper"),
+      geminiChefTip = "Gemini Insight: Salmon flakes gently when pressed with a fork at 125-130°F — pull it early for maximum juiciness."
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_low_carb_spinach_cheddar_eggs",
+      title = "10-Min Spinach, Garlic & Cheddar Egg Skillet",
+      tagline = "High-protein, gluten-free, vegetarian, and low-carb breakfast skillet with melted cheese.",
+      category = RecipeCategory.QUICK_15,
+      difficulty = Difficulty.SUPER_EASY,
+      prepTimeMinutes = 3,
+      cookTimeMinutes = 6,
+      baseServings = 1,
+      imageRes = R.drawable.img_hero_cooking,
+      equipment = listOf("Small skillet with lid", "Spatula"),
+      ingredients = listOf(
+        RecipeIngredient("Eggs", 3.0, "large", "whole"),
+        RecipeIngredient("Fresh Spinach", 1.5, "cups", "packed"),
+        RecipeIngredient("Butter or Olive Oil", 1.0, "tbsp", "for sautéing"),
+        RecipeIngredient("Garlic", 1.0, "clove", "minced"),
+        RecipeIngredient("Cheddar Cheese", 2.0, "tbsp", "shredded"),
+        RecipeIngredient("Salt & Black Pepper", 0.25, "tsp", "to taste")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Wilt Garlic Spinach",
+          instruction = "Melt butter or warm olive oil over MEDIUM heat. Add garlic and spinach and toss 60 seconds until wilted.",
+          visualCue = "Spinach shrinks down bright green and fragrant.",
+          timerSeconds = 60,
+          equipmentNeeded = "Skillet",
+          stepIngredients = listOf("Spinach", "Butter", "Garlic"),
+          techniqueName = "Quick Greens Wilt",
+          quickTip = "Spinach shrinks by 80% in seconds — don't worry if the pan looks full at first!"
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Crack Eggs & Cover to Set",
+          instruction = "Make 3 small nests in the greens, crack eggs in, season with salt and pepper, sprinkle cheese, and cover 3-4 minutes on LOW until whites set.",
+          visualCue = "Whites turn opaque and cheese melts over glossy yolks.",
+          timerSeconds = 210,
+          equipmentNeeded = "Skillet, Lid",
+          stepIngredients = listOf("Eggs", "Cheddar Cheese", "Salt", "Black Pepper"),
+          techniqueName = "Covered Steam Set",
+          quickTip = "Covering the skillet gently steams the top of the eggs so whites cook evenly without burning the bottom."
+        )
+      ),
+      mistakesToAvoid = listOf("Cooking uncovered on high heat which chars the bottom before egg whites set."),
+      whyThisWorks = "Trapped steam cooks eggs gently from above while spinach adds fiber and flavor without carbs.",
+      flavorFixers = listOf("Top with sliced avocado or hot sauce."),
+      keyPantryItems = listOf("Eggs", "Butter", "Garlic", "Cheese", "Salt", "Black Pepper"),
+      geminiChefTip = "Gemini Insight: Naturally Low-Carb, Gluten-Free, Vegetarian, and High-Protein in under 10 minutes."
     )
   )
 
@@ -890,7 +1100,8 @@ class CuratedGeminiRecipeService(
     searchTerms: List<String>,
     currentPantry: Set<String>,
     maxMinutes: Int?,
-    difficulty: Difficulty?
+    difficulty: Difficulty?,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
   ): List<Triple<AiRecipeSuggestion, Int, Int>> {
     val normalizedPantry = currentPantry.map { it.lowercase() }.toSet()
 
@@ -944,7 +1155,8 @@ class CuratedGeminiRecipeService(
     return scoredList.filter { (recipe, _, _) ->
       val meetsTime = maxMinutes == null || recipe.totalTimeMinutes <= maxMinutes
       val meetsDifficulty = difficulty == null || recipe.difficulty == difficulty
-      meetsTime && meetsDifficulty
+      val meetsDiet = DietaryClassifier.matchesAll(recipe.title, recipe.sourceLabel, recipe.ingredients, dietaryFilters)
+      meetsTime && meetsDifficulty && meetsDiet
     }
   }
 
@@ -952,7 +1164,8 @@ class CuratedGeminiRecipeService(
     query: String,
     currentPantry: Set<String>,
     maxMinutes: Int?,
-    difficulty: Difficulty?
+    difficulty: Difficulty?,
+    dietaryFilters: Set<DietaryPreference>
   ): List<AiRecipeSuggestion> {
     val cleanQuery = normalizeSearchQuery(query)
     val searchTerms = if (cleanQuery.isBlank()) {
@@ -962,7 +1175,7 @@ class CuratedGeminiRecipeService(
         .map { it.trim().lowercase() }
         .filter { it.isNotBlank() && it.length > 1 }
     }
-    val filtered = scoreLocalTemplates(cleanQuery, searchTerms, currentPantry, maxMinutes, difficulty)
+    val filtered = scoreLocalTemplates(cleanQuery, searchTerms, currentPantry, maxMinutes, difficulty, dietaryFilters)
     val result = if (cleanQuery.isNotBlank()) {
       val strongMatches = filtered.filter { it.second >= 25 }
       val partialMatches = filtered.filter { it.second in 1..24 }
@@ -972,7 +1185,7 @@ class CuratedGeminiRecipeService(
             .thenByDescending { it.third }
         ) + partialMatches.sortedByDescending { it.second }).map { it.first }
       } else {
-        val synthesized = synthesizeDynamicRecipe(cleanQuery, searchTerms, currentPantry)
+        val synthesized = synthesizeDynamicRecipe(cleanQuery, searchTerms, currentPantry, dietaryFilters)
         (listOf(synthesized) + filtered.sortedWith(
           compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
             .thenByDescending { it.third }
@@ -990,7 +1203,8 @@ class CuratedGeminiRecipeService(
     query: String,
     currentPantry: Set<String>,
     maxMinutes: Int?,
-    difficulty: Difficulty?
+    difficulty: Difficulty?,
+    dietaryFilters: Set<DietaryPreference>
   ): Result<List<AiRecipeSuggestion>> {
     val cleanQuery = normalizeSearchQuery(query)
     if (cleanQuery.isBlank()) {
@@ -1005,14 +1219,15 @@ class CuratedGeminiRecipeService(
         .filter { it.isNotBlank() && it.length > 1 }
     }
 
-    val filtered = scoreLocalTemplates(cleanQuery, searchTerms, currentPantry, maxMinutes, difficulty)
+    val filtered = scoreLocalTemplates(cleanQuery, searchTerms, currentPantry, maxMinutes, difficulty, dietaryFilters)
 
     val onlineMatches = fetchOnlineSuggestions(
       cleanQuery = cleanQuery,
       searchTerms = searchTerms,
       currentPantry = currentPantry,
       maxMinutes = maxMinutes,
-      difficulty = difficulty
+      difficulty = difficulty,
+      dietaryFilters = dietaryFilters
     )
 
     val result = if (cleanQuery.isNotBlank()) {
@@ -1040,7 +1255,7 @@ class CuratedGeminiRecipeService(
           (onlineMatches + sortedPartial).distinctBy { it.id }
         }
         else -> {
-          val synthesized = synthesizeDynamicRecipe(cleanQuery, searchTerms, currentPantry)
+          val synthesized = synthesizeDynamicRecipe(cleanQuery, searchTerms, currentPantry, dietaryFilters)
           (listOf(synthesized) + filtered.sortedWith(
             compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
               .thenByDescending { it.third }
@@ -1070,7 +1285,8 @@ class CuratedGeminiRecipeService(
     searchTerms: List<String>,
     currentPantry: Set<String>,
     maxMinutes: Int?,
-    difficulty: Difficulty?
+    difficulty: Difficulty?,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
   ): List<AiRecipeSuggestion> {
     val api = mealDbApi ?: return emptyList()
     return try {
@@ -1099,6 +1315,23 @@ class CuratedGeminiRecipeService(
           }
           meals.addAll(hydrated)
         }
+      } else if (DietaryPreference.VEGAN in dietaryFilters || DietaryPreference.VEGETARIAN in dietaryFilters) {
+        val category = if (DietaryPreference.VEGAN in dietaryFilters) "Vegan" else "Vegetarian"
+        val byCategory = api.filterMealsByCategory(category).meals.orEmpty().take(6)
+        val hydrated = coroutineScope {
+          byCategory.map { summary ->
+            async {
+              try {
+                api.lookupMealById(summary.idMeal).meals?.firstOrNull()
+              } catch (e: CancellationException) {
+                throw e
+              } catch (_: Exception) {
+                null
+              }
+            }
+          }.awaitAll().filterNotNull()
+        }
+        meals.addAll(hydrated)
       } else if (currentPantry.isNotEmpty()) {
         val primaryIngredient = currentPantry.first().lowercase()
         val byIngredient = api.filterMealsByIngredient(primaryIngredient).meals.orEmpty().take(4)
@@ -1123,7 +1356,13 @@ class CuratedGeminiRecipeService(
         .filter { suggestion ->
           val meetsTime = maxMinutes == null || suggestion.totalTimeMinutes <= maxMinutes
           val meetsDiff = difficulty == null || suggestion.difficulty == difficulty
-          meetsTime && meetsDiff
+          val meetsDiet = DietaryClassifier.matchesAll(
+            suggestion.title,
+            suggestion.sourceLabel,
+            suggestion.ingredients,
+            dietaryFilters
+          )
+          meetsTime && meetsDiff && meetsDiet
         }
     } catch (e: CancellationException) {
       throw e
@@ -1135,7 +1374,8 @@ class CuratedGeminiRecipeService(
   private fun synthesizeDynamicRecipe(
     rawQuery: String,
     searchTerms: List<String>,
-    currentPantry: Set<String>
+    currentPantry: Set<String>,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
   ): AiRecipeSuggestion {
     val cleanDisplay = rawQuery.split(",", ";", "+", "&")
       .joinToString(" & ") { part ->
@@ -1143,7 +1383,8 @@ class CuratedGeminiRecipeService(
           .joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
       }.ifBlank { "Custom Creation" }
 
-    val id = "ai_make_${rawQuery.filter { it.isLetterOrDigit() }.take(32)}"
+    val dietSuffix = if (dietaryFilters.isEmpty()) "" else "_" + dietaryFilters.sortedBy { it.ordinal }.joinToString("_") { it.name.lowercase() }
+    val id = "ai_make_${rawQuery.filter { it.isLetterOrDigit() }.take(28)}$dietSuffix"
 
     val q = rawQuery.lowercase()
 
@@ -1214,6 +1455,7 @@ class CuratedGeminiRecipeService(
         fixers = listOf("Too thick? Blend in 1 tsp neutral oil.", "Want crunch? Fold in chopped toasted nuts at the end."),
         keyPantry = listOf(mainNut, "Salt", "Honey / Maple Syrup"),
         currentPantry = currentPantry,
+        dietaryFilters = dietaryFilters,
         chefTip = "Gemini Insight: Making nut and seed spreads from scratch takes only 1-2 pantry ingredients and beats store-bought flavor every time."
       )
     }
@@ -1268,6 +1510,7 @@ class CuratedGeminiRecipeService(
         fixers = listOf("Too thick? Splash 2 tbsp cold milk or water.", "Too thin? Blend in 3 ice cubes or half a frozen banana."),
         keyPantry = listOf("Milk", "Banana", "Honey / Maple Syrup"),
         currentPantry = currentPantry,
+        dietaryFilters = dietaryFilters,
         chefTip = "Gemini Insight: Freezing ripe fruit ahead of time gives homemade smoothies an ice-cream-shop thickness without watering them down."
       )
     }
@@ -1340,6 +1583,7 @@ class CuratedGeminiRecipeService(
         fixers = listOf("Top browning too fast? Loosely tent foil over the top for the last 5 minutes."),
         keyPantry = listOf("Flour", "Sugar", "Butter", "Eggs", "Milk", "Salt"),
         currentPantry = currentPantry,
+        dietaryFilters = dietaryFilters,
         chefTip = "Gemini Insight: Spooning flour gently into your measuring cup (never scooping straight from the bag) keeps baked goods light instead of heavy."
       )
     }
@@ -1397,6 +1641,7 @@ class CuratedGeminiRecipeService(
         fixers = listOf("Too sharp/tangy? Whisk in 1/2 tsp honey or extra olive oil."),
         keyPantry = listOf("Olive Oil", "Lemon", "Garlic", "Salt"),
         currentPantry = currentPantry,
+        dietaryFilters = dietaryFilters,
         chefTip = "Gemini Insight: Homemade sauces and dips taste even better after resting 15 minutes in the fridge while flavors mingle."
       )
     }
@@ -1454,6 +1699,7 @@ class CuratedGeminiRecipeService(
         fixers = listOf("Serve with a pickle, crispy chips, or quick soup."),
         keyPantry = listOf("Bread", "Butter", "Cheese"),
         currentPantry = currentPantry,
+        dietaryFilters = dietaryFilters,
         chefTip = "Gemini Insight: Letting a hot sandwich rest 60 seconds on the cutting board before slicing prevents fillings from sliding out."
       )
     }
@@ -1510,6 +1756,7 @@ class CuratedGeminiRecipeService(
         fixers = listOf("Too watery? Simmer uncovered 3 minutes.", "Needs brightness? Squeeze fresh lemon juice before serving."),
         keyPantry = listOf("Onion", "Garlic", "Olive Oil", "Salt"),
         currentPantry = currentPantry,
+        dietaryFilters = dietaryFilters,
         chefTip = "Gemini Insight: Always taste your broth right at the end with a clean spoon — one extra pinch of salt or splash of lemon wakes up the whole pot."
       )
     }
@@ -1585,8 +1832,92 @@ class CuratedGeminiRecipeService(
       fixers = listOf("Finish with grated parmesan, chopped herbs, or a squeeze of fresh lemon."),
       keyPantry = termsForIngredients.map { it.replaceFirstChar { c -> c.uppercase() } } + listOf("Butter", "Garlic"),
       currentPantry = currentPantry,
-      chefTip = "Gemini Insight: Sautéing at medium heat with fat and salt extracts natural sweetness from fresh ingredients in under 8 minutes."
+      chefTip = "Gemini Insight: Sautéing at medium heat with fat and salt extracts natural sweetness from fresh ingredients in under 8 minutes.",
+      dietaryFilters = dietaryFilters
     )
+  }
+
+  private fun adaptIngredientForDiet(
+    ingredient: RecipeIngredient,
+    dietaryFilters: Set<DietaryPreference>
+  ): RecipeIngredient {
+    if (dietaryFilters.isEmpty()) return ingredient
+    var name = ingredient.name
+    var unit = ingredient.unit
+    var notes = ingredient.notes
+    val lower = name.lowercase()
+
+    val needsDairyFree = DietaryPreference.VEGAN in dietaryFilters || DietaryPreference.DAIRY_FREE in dietaryFilters
+    val needsVegan = DietaryPreference.VEGAN in dietaryFilters
+    val needsVegetarian = needsVegan || DietaryPreference.VEGETARIAN in dietaryFilters
+    val needsGlutenFree = DietaryPreference.GLUTEN_FREE in dietaryFilters
+    val needsLowCarb = DietaryPreference.LOW_CARB in dietaryFilters
+
+    if (needsDairyFree) {
+      if (lower.contains("butter") && !lower.contains("peanut") && !lower.contains("almond") &&
+          !lower.contains("cashew") && !lower.contains("nut") && !lower.contains("sunflower")) {
+        name = "Olive Oil or Vegan Butter"
+      } else if (lower.contains("cheese")) {
+        name = "Nutritional Yeast or Creamy Avocado"
+      } else if (lower.contains("milk") && !lower.contains("coconut") && !lower.contains("almond") && !lower.contains("oat")) {
+        name = "Unsweetened Almond or Oat Milk"
+      } else if (lower.contains("yogurt") && !lower.contains("coconut")) {
+        name = "Coconut Yogurt"
+      }
+    }
+
+    if (needsVegan) {
+      if (Regex("""\beggs?\b""").containsMatchIn(lower)) {
+        name = "Flax Egg (1 tbsp ground flax + 3 tbsp water)"
+      } else if (lower.contains("honey")) {
+        name = "Pure Maple Syrup"
+      }
+    }
+
+    if (needsVegetarian) {
+      if (Regex("""\b(chicken|beef|pork|turkey|bacon|sausage|salmon|tuna|shrimp|fish|steak)\b""").containsMatchIn(lower)) {
+        name = "Crispy Extra-Firm Tofu or Chickpeas"
+      }
+    }
+
+    if (needsGlutenFree) {
+      if (lower.contains("all-purpose flour") || lower.contains("flour")) {
+        name = if (needsLowCarb) "Almond Flour" else "Gluten-Free 1:1 Flour"
+      } else if (lower.contains("bread") || lower.contains("tortilla") || lower.contains("bun")) {
+        name = if (needsLowCarb) "Crisp Romaine Lettuce Wraps" else "Gluten-Free Bread or Corn Tortillas"
+      } else if (lower.contains("pasta") || lower.contains("spaghetti") || lower.contains("noodle")) {
+        name = if (needsLowCarb) "Zucchini Noodles" else "Gluten-Free Rice Pasta"
+      } else if (lower.contains("soy sauce")) {
+        name = "Tamari (Gluten-Free Soy Sauce)"
+      }
+    }
+
+    if (needsLowCarb) {
+      val afterLower = name.lowercase()
+      if (afterLower.contains("sugar") && !afterLower.contains("sugar-free")) {
+        name = "Monk Fruit or Erythritol Sweetener"
+      } else if (afterLower.contains("honey") || afterLower.contains("maple")) {
+        name = "Sugar-Free Maple Syrup or Cinnamon"
+      } else if (afterLower.contains("rice") && !afterLower.contains("cauliflower")) {
+        name = "Cauliflower Rice"
+      } else if (afterLower.contains("pasta") || afterLower.contains("noodle") && !afterLower.contains("zucchini")) {
+        name = "Zucchini Noodles"
+      } else if (afterLower.contains("bread") || afterLower.contains("tortilla") || afterLower.contains("bun")) {
+        name = "Crisp Lettuce Wraps"
+      } else if (afterLower.contains("flour") && !afterLower.contains("almond") && !afterLower.contains("coconut")) {
+        name = "Almond Flour"
+      } else if (afterLower.contains("potato")) {
+        name = "Roasted Cauliflower Florets"
+      } else if (afterLower.contains("oat")) {
+        name = "Chia Seeds & Shredded Coconut"
+        unit = "tbsp"
+      }
+    }
+
+    if (name != ingredient.name && notes.isNotBlank()) {
+      notes = "$notes (adapted for your dietary filters)"
+    }
+    return ingredient.copy(name = name, unit = unit, notes = notes)
   }
 
   private fun buildCustomSuggestion(
@@ -1607,16 +1938,37 @@ class CuratedGeminiRecipeService(
     fixers: List<String>,
     keyPantry: List<String>,
     currentPantry: Set<String>,
-    chefTip: String
+    chefTip: String,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
   ): AiRecipeSuggestion {
+    val adaptedIngredients = ingredients.map { adaptIngredientForDiet(it, dietaryFilters) }.let { list ->
+      if (DietaryPreference.HIGH_PROTEIN in dietaryFilters &&
+          DietaryPreference.HIGH_PROTEIN !in DietaryClassifier.matchingPreferences(title, null, list)
+      ) {
+        val proteinBoost = if (DietaryPreference.VEGAN in dietaryFilters || DietaryPreference.VEGETARIAN in dietaryFilters) {
+          RecipeIngredient("Extra-Firm Tofu or Hemp Seeds", 150.0, "g", "plant protein boost")
+        } else {
+          RecipeIngredient("Grilled Chicken Breast or Eggs", 150.0, "g", "high-protein boost")
+        }
+        list + proteinBoost
+      } else {
+        list
+      }
+    }
+
     val normalizedPantry = currentPantry.map { it.lowercase() }.toSet()
     val matched = keyPantry.filter { normalizedPantry.contains(it.lowercase()) }
     val missing = keyPantry.filter { !normalizedPantry.contains(it.lowercase()) }
 
+    val dietLabels = dietaryFilters.joinToString(" • ") { it.label }
+    val finalTitle = if (dietLabels.isNotBlank()) "$title ($dietLabels)" else title
+    val finalTagline = if (dietLabels.isNotBlank()) "Tailored for $dietLabels — $tagline" else tagline
+    val finalTip = if (dietLabels.isNotBlank()) "$chefTip Adapted cleanly for $dietLabels." else chefTip
+
     return AiRecipeSuggestion(
       id = id,
-      title = title,
-      tagline = tagline,
+      title = finalTitle,
+      tagline = finalTagline,
       category = category,
       difficulty = difficulty,
       prepTimeMinutes = prepTime,
@@ -1624,7 +1976,7 @@ class CuratedGeminiRecipeService(
       baseServings = baseServings,
       imageRes = imageRes,
       equipment = equipment,
-      ingredients = ingredients,
+      ingredients = adaptedIngredients,
       steps = steps,
       mistakesToAvoid = mistakes,
       whyThisWorks = whyWorks,
@@ -1632,7 +1984,7 @@ class CuratedGeminiRecipeService(
       keyPantryItems = keyPantry,
       matchedPantryItems = matched,
       missingIngredients = missing,
-      geminiChefTip = chefTip
+      geminiChefTip = finalTip
     )
   }
 }

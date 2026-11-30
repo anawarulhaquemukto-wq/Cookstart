@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.local.GroceryItem
 import com.example.data.local.UserRecipeState
+import com.example.data.model.DietaryClassifier
+import com.example.data.model.DietaryPreference
 import com.example.data.model.Difficulty
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
@@ -104,6 +106,9 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
   private val _pantryOnlyFilter = MutableStateFlow(false)
   val pantryOnlyFilter: StateFlow<Boolean> = _pantryOnlyFilter.asStateFlow()
 
+  private val _selectedDietaryFilters = MutableStateFlow<Set<DietaryPreference>>(emptySet())
+  val selectedDietaryFilters: StateFlow<Set<DietaryPreference>> = _selectedDietaryFilters.asStateFlow()
+
   private val _myKitchenTabIndex = MutableStateFlow(0)
   val myKitchenTabIndex: StateFlow<Int> = _myKitchenTabIndex.asStateFlow()
 
@@ -129,22 +134,36 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
     )
 
   val filteredRecipes: StateFlow<List<Recipe>> =
-    combine(_searchQuery, _selectedCategory) { query, category ->
-      repository.searchRecipes(query, category).filter { !it.isAiGenerated && !it.id.startsWith("mealdb_") }
+    combine(_searchQuery, _selectedCategory, _selectedDietaryFilters) { query, category, dietary ->
+      repository.searchRecipes(query, category, dietary).filter { !it.isAiGenerated && !it.id.startsWith("mealdb_") }
     }.stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5000),
       initialValue = repository.allRecipes.filter { !it.isAiGenerated && !it.id.startsWith("mealdb_") }
     )
 
+  private val searchConstraintFlows = combine(
+    _pantryOnlyFilter,
+    _searchTimeFilter,
+    _searchDifficultyFilter,
+    _selectedDietaryFilters
+  ) { pantryOnly, maxTime, diff, dietary ->
+    SearchConstraints(pantryOnly, maxTime, diff, dietary)
+  }
+
+  private data class SearchConstraints(
+    val pantryOnly: Boolean,
+    val maxTime: Int?,
+    val difficulty: Difficulty?,
+    val dietaryFilters: Set<DietaryPreference>
+  )
+
   val matchingIngredientRecipes: StateFlow<List<Recipe>> =
     combine(
       _ingredientSearchQuery,
       _selectedPantryItems,
-      _pantryOnlyFilter,
-      _searchTimeFilter,
-      _searchDifficultyFilter
-    ) { query, pantry, pantryOnly, maxTime, diff ->
+      searchConstraintFlows
+    ) { query, pantry, constraints ->
       val base = repository.allRecipes.filter { !it.isAiGenerated }
       val cleanQuery = query.trim().lowercase()
       val searchTerms = if (cleanQuery.isBlank()) {
@@ -156,9 +175,10 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
       }
 
       base.filter { recipe ->
-        val meetsTime = maxTime == null || recipe.totalTimeMinutes <= maxTime
-        val meetsDiff = diff == null || recipe.difficulty == diff
-        if (!meetsTime || !meetsDiff) return@filter false
+        val meetsTime = constraints.maxTime == null || recipe.totalTimeMinutes <= constraints.maxTime
+        val meetsDiff = constraints.difficulty == null || recipe.difficulty == constraints.difficulty
+        val meetsDiet = DietaryClassifier.matchesAll(recipe, constraints.dietaryFilters)
+        if (!meetsTime || !meetsDiff || !meetsDiet) return@filter false
 
         val matchesQuery = if (searchTerms.isEmpty()) {
           true
@@ -170,7 +190,7 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
           }
         }
 
-        val matchesPantry = if (pantryOnly && pantry.isNotEmpty()) {
+        val matchesPantry = if (constraints.pantryOnly && pantry.isNotEmpty()) {
           val normalizedPantry = pantry.map { it.lowercase() }.toSet()
           recipe.keyPantryItems.any { normalizedPantry.contains(it.lowercase()) }
         } else {
@@ -209,10 +229,12 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
       return
     }
 
+    val activeDiet = _selectedDietaryFilters.value
     // Immediately show instant matching / from-scratch recipes so the user never waits on network
     val instantRecipes = geminiService.suggestLocalInstant(
       query = clean,
-      currentPantry = _selectedPantryItems.value
+      currentPantry = _selectedPantryItems.value,
+      dietaryFilters = activeDiet
     ).map { it.toRecipe() }
     _onlineHomeRecipes.value = instantRecipes
 
@@ -260,8 +282,9 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
         hadNetworkError = true
       }
 
-      results.forEach { repository.addDynamicRecipe(it) }
-      val combined = (results + instantRecipes).distinctBy { it.id }
+      val filteredOnline = results.filter { DietaryClassifier.matchesAll(it, activeDiet) }
+      filteredOnline.forEach { repository.addDynamicRecipe(it) }
+      val combined = (filteredOnline + instantRecipes).distinctBy { it.id }
       _onlineHomeRecipes.value = combined
       _homeSearchOfflineFallback.value = hadNetworkError
       _isHomeOnlineSearching.value = false
@@ -277,12 +300,14 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
 
     // Show instant local/synthesized results immediately when user types a query
     val currentQuery = _ingredientSearchQuery.value.trim()
+    val activeDiet = _selectedDietaryFilters.value
     if (currentQuery.isNotBlank()) {
       val instant = geminiService.suggestLocalInstant(
         query = currentQuery,
         currentPantry = _selectedPantryItems.value,
         maxMinutes = _searchTimeFilter.value,
-        difficulty = _searchDifficultyFilter.value
+        difficulty = _searchDifficultyFilter.value,
+        dietaryFilters = activeDiet
       )
       _geminiSuggestions.value = instant
     }
@@ -295,7 +320,8 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
         query = _ingredientSearchQuery.value,
         currentPantry = _selectedPantryItems.value,
         maxMinutes = _searchTimeFilter.value,
-        difficulty = _searchDifficultyFilter.value
+        difficulty = _searchDifficultyFilter.value,
+        dietaryFilters = _selectedDietaryFilters.value
       )
       result.onSuccess { suggestions ->
         _geminiSuggestions.value = suggestions
@@ -324,6 +350,40 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
 
   fun togglePantryOnlyFilter() {
     _pantryOnlyFilter.value = !_pantryOnlyFilter.value
+  }
+
+  fun toggleDietaryFilter(preference: DietaryPreference) {
+    val current = _selectedDietaryFilters.value.toMutableSet()
+    if (preference in current) {
+      current.remove(preference)
+    } else {
+      current.add(preference)
+    }
+    _selectedDietaryFilters.value = current
+    fetchGeminiSuggestions()
+    if (_searchQuery.value.trim().length >= 2) {
+      runHomeSearch(debounceMs = 0L)
+    }
+  }
+
+  fun clearDietaryFilters() {
+    if (_selectedDietaryFilters.value.isEmpty()) return
+    _selectedDietaryFilters.value = emptySet()
+    fetchGeminiSuggestions()
+    if (_searchQuery.value.trim().length >= 2) {
+      runHomeSearch(debounceMs = 0L)
+    }
+  }
+
+  fun clearAllSearchFilters() {
+    _searchTimeFilter.value = null
+    _searchDifficultyFilter.value = null
+    _pantryOnlyFilter.value = false
+    _selectedDietaryFilters.value = emptySet()
+    fetchGeminiSuggestions()
+    if (_searchQuery.value.trim().length >= 2) {
+      runHomeSearch(debounceMs = 0L)
+    }
   }
 
   fun togglePantryItem(item: String) {

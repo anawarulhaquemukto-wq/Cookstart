@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.OutdoorGrill
@@ -66,7 +67,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.remember
 import com.example.R
+import com.example.data.model.DietaryClassifier
+import com.example.data.model.DietaryPreference
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
 import com.example.ui.components.DifficultyBadge
@@ -87,6 +91,7 @@ fun HomeScreen(
   val recipes by viewModel.filteredRecipes.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+  val dietaryFilters by viewModel.selectedDietaryFilters.collectAsStateWithLifecycle()
   val onlineRecipes by viewModel.onlineHomeRecipes.collectAsStateWithLifecycle()
   val isOnlineSearching by viewModel.isHomeOnlineSearching.collectAsStateWithLifecycle()
   val offlineFallback by viewModel.homeSearchOfflineFallback.collectAsStateWithLifecycle()
@@ -126,6 +131,15 @@ fun HomeScreen(
       QuickDishDiscoveryRow(
         activeQuery = searchQuery,
         onSelectDish = { dish -> viewModel.setSearchQuery(dish) }
+      )
+    }
+
+    // Dietary Preference Filter Chips (Vegan, Gluten-Free, Low-Carb, etc.)
+    item {
+      HomeDietaryFiltersRow(
+        selectedDietary = dietaryFilters,
+        onToggleDietary = { viewModel.toggleDietaryFilter(it) },
+        onClearDietary = { viewModel.clearDietaryFilters() }
       )
     }
 
@@ -223,6 +237,7 @@ fun HomeScreen(
           recipe = recipe,
           isFavorite = isFav,
           isMastered = isMastered,
+          activeDietaryFilters = dietaryFilters,
           onFavoriteToggle = { viewModel.toggleFavorite(recipe.id) },
           onClick = { onRecipeSelected(recipe.id) },
           modifier = Modifier.padding(horizontal = 16.dp)
@@ -275,6 +290,7 @@ fun HomeScreen(
             recipe = recipe,
             isFavorite = isFav,
             isMastered = isMastered,
+            activeDietaryFilters = dietaryFilters,
             onFavoriteToggle = { viewModel.toggleFavorite(recipe.id) },
             onClick = { onRecipeSelected(recipe.id) },
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -289,6 +305,7 @@ fun HomeScreen(
         EmptyRecipeState(onReset = {
           viewModel.setSearchQuery("")
           viewModel.setCategory(RecipeCategory.ALL)
+          viewModel.clearAllSearchFilters()
         })
       }
     }
@@ -443,6 +460,55 @@ private fun QuickDishDiscoveryRow(
 }
 
 @Composable
+private fun HomeDietaryFiltersRow(
+  selectedDietary: Set<DietaryPreference>,
+  onToggleDietary: (DietaryPreference) -> Unit,
+  onClearDietary: () -> Unit
+) {
+  LazyRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    contentPadding = PaddingValues(horizontal = 16.dp)
+  ) {
+    if (selectedDietary.isNotEmpty()) {
+      item {
+        FilterChip(
+          selected = false,
+          onClick = onClearDietary,
+          label = { Text("Clear (${selectedDietary.size})", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+          shape = RoundedCornerShape(16.dp),
+          modifier = Modifier.testTag("home_clear_diet_filters")
+        )
+      }
+    }
+
+    items(DietaryPreference.entries) { pref ->
+      val isSelected = pref in selectedDietary
+      FilterChip(
+        selected = isSelected,
+        onClick = { onToggleDietary(pref) },
+        label = {
+          Text(
+            text = pref.label,
+            fontSize = 11.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+          )
+        },
+        leadingIcon = if (isSelected) {
+          { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(13.dp)) }
+        } else null,
+        colors = FilterChipDefaults.filterChipColors(
+          selectedContainerColor = MaterialTheme.colorScheme.secondary,
+          selectedLabelColor = MaterialTheme.colorScheme.onSecondary,
+          selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondary
+        ),
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.testTag("home_diet_chip_${pref.name.lowercase()}")
+      )
+    }
+  }
+}
+
+@Composable
 private fun CategoryPillsRow(
   selectedCategory: RecipeCategory,
   onCategorySelect: (RecipeCategory) -> Unit
@@ -523,8 +589,15 @@ fun BeginnerRecipeCard(
   isMastered: Boolean,
   onFavoriteToggle: () -> Unit,
   onClick: () -> Unit,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  activeDietaryFilters: Set<DietaryPreference> = emptySet()
 ) {
+  val dietaryBadges = remember(recipe.id, activeDietaryFilters) {
+    DietaryClassifier.matchingPreferences(recipe)
+      .sortedByDescending { it in activeDietaryFilters }
+      .take(2)
+  }
+
   Card(
     shape = RoundedCornerShape(16.dp),
     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
@@ -559,6 +632,20 @@ fun BeginnerRecipeCard(
         ) {
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             DifficultyBadge(difficulty = recipe.difficulty)
+            dietaryBadges.forEach { diet ->
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f)
+              ) {
+                Text(
+                  text = diet.shortBadge,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.Bold,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                )
+              }
+            }
             if (!recipe.sourceLabel.isNullOrBlank()) {
               Surface(
                 shape = RoundedCornerShape(8.dp),

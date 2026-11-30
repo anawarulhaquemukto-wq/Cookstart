@@ -2,8 +2,12 @@ name: Build & Publish Android APK
 
 on:
   push:
-    branches: [ main, master ]
-    tags: [ 'v*' ]
+    branches:
+      - '**'
+    tags:
+      - 'v*'
+    paths-ignore:
+      - 'README.md'
   workflow_dispatch:
 
 permissions:
@@ -31,8 +35,15 @@ jobs:
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
+          if [ ! -f debug.keystore ]; then
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
           if [ ! -f .env ]; then
-            touch .env
+            if [ -f .env.example ]; then
+              cp .env.example .env
+            else
+              touch .env
+            fi
           fi
 
       - name: Set up Gradle 9.3.1
@@ -43,19 +54,52 @@ jobs:
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
-      - name: Stage APK for download
-        run: cp app/build/outputs/apk/debug/app-debug.apk CookStart-debug.apk
+      - name: Build Signed Release APK (when keystore secret is configured)
+        if: ${{ secrets.UPLOAD_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+        run: |
+          echo "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > "${KEYSTORE_PATH}"
+          gradle :app:assembleRelease --no-daemon
+
+      - name: Stage APK assets and checksums
+        run: |
+          mkdir -p release-assets
+          cp app/build/outputs/apk/debug/app-debug.apk release-assets/CookStart-debug.apk
+          sha256sum release-assets/CookStart-debug.apk > release-assets/CookStart-debug.apk.sha256
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk release-assets/CookStart-release.apk
+            sha256sum release-assets/CookStart-release.apk > release-assets/CookStart-release.apk.sha256
+          fi
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: CookStart-debug-apk
-          path: CookStart-debug.apk
+          name: CookStart-APK
+          path: release-assets/*
 
-      - name: Publish APK to GitHub Releases
+      - name: Publish APK to GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
           name: ${{ startsWith(github.ref, 'refs/tags/') && format('CookStart {0}', github.ref_name) || 'CookStart Latest APK' }}
-          files: CookStart-debug.apk
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
+          body: |
+            Download **CookStart-debug.apk** (or **CookStart-release.apk** if release signing secrets are set) from the **Assets** section below to install the app on Android.
+
+            - Direct download link: `https://github.com/${{ github.repository }}/releases/latest/download/CookStart-debug.apk`
+            - Built from commit: `${{ github.sha }}`
+          files: release-assets/*
+          prerelease: false
+          make_latest: 'true'
+          overwrite_files: true
+
+      - name: Write download link to workflow summary
+        run: |
+          {
+            echo "## CookStart APK Ready"
+            echo ""
+            echo "- **GitHub Release Assets:** https://github.com/${{ github.repository }}/releases/latest"
+            echo "- **Direct APK Download:** https://github.com/${{ github.repository }}/releases/latest/download/CookStart-debug.apk"
+          } >> "$GITHUB_STEP_SUMMARY"

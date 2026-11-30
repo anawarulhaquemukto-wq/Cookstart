@@ -82,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.model.DietaryClassifier
+import com.example.data.model.DietaryPreference
 import com.example.data.model.Difficulty
 import com.example.data.model.Recipe
 import com.example.data.repository.AiRecipeSuggestion
@@ -108,8 +110,10 @@ fun SearchScreen(
   val timeFilter by viewModel.searchTimeFilter.collectAsStateWithLifecycle()
   val diffFilter by viewModel.searchDifficultyFilter.collectAsStateWithLifecycle()
   val pantryOnly by viewModel.pantryOnlyFilter.collectAsStateWithLifecycle()
+  val dietaryFilters by viewModel.selectedDietaryFilters.collectAsStateWithLifecycle()
   val matchingRecipes by viewModel.matchingIngredientRecipes.collectAsStateWithLifecycle()
   val allPantryStaples = viewModel.repositoryRef.pantryStaples
+  val hasActiveFilters = timeFilter != null || diffFilter != null || pantryOnly || dietaryFilters.isNotEmpty()
 
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
@@ -136,6 +140,16 @@ fun SearchScreen(
           onSearchSubmit = { viewModel.fetchGeminiSuggestions(0L) },
           onClear = { viewModel.setIngredientSearchQuery("") },
           modifier = Modifier.padding(horizontal = 16.dp)
+        )
+      }
+
+      // Dietary Preferences Filter Bar (Vegan, Gluten-Free, Low-Carb, etc.)
+      item {
+        DietaryPreferenceFilterSection(
+          selectedPreferences = dietaryFilters,
+          hasAnyActiveFilters = hasActiveFilters,
+          onTogglePreference = { viewModel.toggleDietaryFilter(it) },
+          onClearAllFilters = { viewModel.clearAllSearchFilters() }
         )
       }
 
@@ -223,7 +237,10 @@ fun SearchScreen(
       } else if (geminiSuggestions.isEmpty()) {
         item {
           GeminiEmptySuggestionsCard(
+            hasActiveFilters = hasActiveFilters,
+            onClearFilters = { viewModel.clearAllSearchFilters() },
             onSuggestCombos = {
+              viewModel.clearAllSearchFilters()
               viewModel.setIngredientSearchQuery("eggs, butter, garlic")
               viewModel.togglePantryItem("Eggs")
               viewModel.togglePantryItem("Butter")
@@ -237,6 +254,7 @@ fun SearchScreen(
         items(geminiSuggestions, key = { it.id }) { suggestion ->
           GeminiSuggestionCard(
             suggestion = suggestion,
+            activeDietaryFilters = dietaryFilters,
             onCookNow = {
               onRecipeSelected(suggestion.id)
             },
@@ -322,6 +340,7 @@ fun SearchScreen(
           LibraryRecipeMatchCard(
             recipe = recipe,
             selectedPantry = selectedPantry,
+            activeDietaryFilters = dietaryFilters,
             onClick = { onRecipeSelected(recipe.id) },
             modifier = Modifier.padding(horizontal = 16.dp)
           )
@@ -566,6 +585,87 @@ private fun PantryStaplesSelectorCard(
 }
 
 @Composable
+private fun DietaryPreferenceFilterSection(
+  selectedPreferences: Set<DietaryPreference>,
+  hasAnyActiveFilters: Boolean,
+  onTogglePreference: (DietaryPreference) -> Unit,
+  onClearAllFilters: () -> Unit
+) {
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 16.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Text(
+        text = if (selectedPreferences.isEmpty()) {
+          "Dietary Preferences"
+        } else {
+          "Dietary: ${selectedPreferences.joinToString(" • ") { it.label }}"
+        },
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        color = if (selectedPreferences.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.weight(1f)
+      )
+
+      if (hasAnyActiveFilters) {
+        Text(
+          text = "Reset Filters",
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.primary,
+          modifier = Modifier
+            .clickable(onClick = onClearAllFilters)
+            .padding(horizontal = 6.dp, vertical = 4.dp)
+            .testTag("reset_search_filters_btn")
+        )
+      }
+    }
+
+    LazyRow(
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+      contentPadding = PaddingValues(horizontal = 16.dp)
+    ) {
+      items(DietaryPreference.entries) { pref ->
+        val isSelected = pref in selectedPreferences
+        FilterChip(
+          selected = isSelected,
+          onClick = { onTogglePreference(pref) },
+          label = {
+            Text(
+              text = pref.label,
+              fontSize = 12.sp,
+              fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+            )
+          },
+          leadingIcon = if (isSelected) {
+            {
+              Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp)
+              )
+            }
+          } else null,
+          colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary
+          ),
+          shape = RoundedCornerShape(18.dp),
+          modifier = Modifier.testTag("filter_diet_${pref.name.lowercase()}")
+        )
+      }
+    }
+  }
+}
+
+@Composable
 private fun SearchFiltersRow(
   selectedTime: Int?,
   selectedDifficulty: Difficulty?,
@@ -700,6 +800,8 @@ private fun GeminiLoadingCard(modifier: Modifier = Modifier) {
 
 @Composable
 private fun GeminiEmptySuggestionsCard(
+  hasActiveFilters: Boolean,
+  onClearFilters: () -> Unit,
   onSuggestCombos: () -> Unit,
   modifier: Modifier = Modifier
 ) {
@@ -720,36 +822,53 @@ private fun GeminiEmptySuggestionsCard(
       )
       Spacer(modifier = Modifier.height(8.dp))
       Text(
-        text = "No Gemini recipes matched all filters",
+        text = "No recipes matched all active filters",
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp
       )
       Text(
-        text = "Try tapping some pantry staples above or use a classic quick combination.",
+        text = "Try loosening a dietary/time filter or search any dish to customize it.",
         fontSize = 12.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant
       )
       Spacer(modifier = Modifier.height(12.dp))
-      Button(
-        onClick = onSuggestCombos,
-        shape = RoundedCornerShape(8.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
-      ) {
-        Text("Try Eggs + Butter + Garlic", fontSize = 12.sp)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (hasActiveFilters) {
+          OutlinedButton(
+            onClick = onClearFilters,
+            shape = RoundedCornerShape(8.dp)
+          ) {
+            Text("Reset Filters", fontSize = 12.sp)
+          }
+        }
+        Button(
+          onClick = onSuggestCombos,
+          shape = RoundedCornerShape(8.dp),
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+        ) {
+          Text("Try Classic Ideas", fontSize = 12.sp)
+        }
       }
     }
   }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun GeminiSuggestionCard(
   suggestion: AiRecipeSuggestion,
+  activeDietaryFilters: Set<DietaryPreference>,
   onCookNow: () -> Unit,
   onAddMissingToGrocery: () -> Unit,
   onAddAllToGrocery: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val hasAllItems = suggestion.missingIngredients.isEmpty()
+  val displayTags = remember(suggestion.id, activeDietaryFilters) {
+    val tags = suggestion.dietaryTags
+    val prioritized = tags.sortedByDescending { it in activeDietaryFilters }
+    prioritized.take(3)
+  }
 
   Card(
     shape = RoundedCornerShape(16.dp),
@@ -858,10 +977,10 @@ private fun GeminiSuggestionCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Time and Difficulty metrics
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalAlignment = Alignment.CenterVertically
+        // Time, Difficulty, and Dietary tags
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
           DifficultyBadge(difficulty = suggestion.difficulty)
 
@@ -888,6 +1007,22 @@ private fun GeminiSuggestionCard(
             },
             label = "${suggestion.ingredients.size} items"
           )
+
+          displayTags.forEach { diet ->
+            val isHighlighted = diet in activeDietaryFilters
+            Surface(
+              shape = RoundedCornerShape(8.dp),
+              color = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer else HerbSecondary.copy(alpha = 0.14f)
+            ) {
+              Text(
+                text = diet.label,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isHighlighted) MaterialTheme.colorScheme.onPrimaryContainer else HerbSecondary,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+              )
+            }
+          }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -1032,11 +1167,17 @@ private fun GeminiSuggestionCard(
 private fun LibraryRecipeMatchCard(
   recipe: Recipe,
   selectedPantry: Set<String>,
+  activeDietaryFilters: Set<DietaryPreference>,
   onClick: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val matchedCount = recipe.keyPantryItems.count { item ->
     selectedPantry.any { it.equals(item, ignoreCase = true) }
+  }
+  val dietaryBadges = remember(recipe.id, activeDietaryFilters) {
+    DietaryClassifier.matchingPreferences(recipe)
+      .sortedByDescending { it in activeDietaryFilters }
+      .take(2)
   }
 
   Card(
@@ -1072,7 +1213,23 @@ private fun LibraryRecipeMatchCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          DifficultyBadge(difficulty = recipe.difficulty)
+          Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            DifficultyBadge(difficulty = recipe.difficulty)
+            dietaryBadges.forEach { diet ->
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+              ) {
+                Text(
+                  text = diet.shortBadge,
+                  fontSize = 9.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer,
+                  modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                )
+              }
+            }
+          }
 
           if (matchedCount > 0) {
             Surface(

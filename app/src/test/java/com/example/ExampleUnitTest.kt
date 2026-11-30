@@ -347,5 +347,92 @@ class ExampleUnitTest {
     val firstExpectedAmount = "${subset[0].formatAmount(2.0)} ${subset[0].unit}".trim()
     assertEquals(firstExpectedAmount, captured[0].amount)
   }
+
+  @Test
+  fun testDietaryClassifierAccuracyAndEdgeCases() {
+    val classifier = com.example.data.model.DietaryClassifier
+    val prefs = com.example.data.model.DietaryPreference.entries
+
+    // Eggplant & Peanut Butter should NOT trigger Eggs or Dairy Butter
+    val eggplantPeanutDish = listOf(
+      com.example.data.model.RecipeIngredient("Roasted Eggplant", 1.0, "whole"),
+      com.example.data.model.RecipeIngredient("Peanut Butter", 2.0, "tbsp"),
+      com.example.data.model.RecipeIngredient("Coconut Milk", 1.0, "cup"),
+      com.example.data.model.RecipeIngredient("Tamari", 1.0, "tbsp")
+    )
+    val matchedPlant = classifier.matchingPreferences("Thai Eggplant Satay", null, eggplantPeanutDish)
+    assertTrue("Should be Vegan", com.example.data.model.DietaryPreference.VEGAN in matchedPlant)
+    assertTrue("Should be Dairy-Free", com.example.data.model.DietaryPreference.DAIRY_FREE in matchedPlant)
+    assertTrue("Should be Gluten-Free", com.example.data.model.DietaryPreference.GLUTEN_FREE in matchedPlant)
+    assertTrue("Should be Low-Carb", com.example.data.model.DietaryPreference.LOW_CARB in matchedPlant)
+    assertTrue("Should be High-Protein", com.example.data.model.DietaryPreference.HIGH_PROTEIN in matchedPlant)
+
+    // Classic Garlic Butter Pasta should be Vegetarian, NOT Vegan, Gluten-Free, Low-Carb, or Dairy-Free
+    val pastaRecipe = com.example.data.sample.RecipeSampleData.recipes.first { it.id == "garlic_butter_pasta" }
+    val pastaTags = classifier.matchingPreferences(pastaRecipe)
+    assertTrue(com.example.data.model.DietaryPreference.VEGETARIAN in pastaTags)
+    assertTrue(com.example.data.model.DietaryPreference.VEGAN !in pastaTags)
+    assertTrue(com.example.data.model.DietaryPreference.GLUTEN_FREE !in pastaTags)
+    assertTrue(com.example.data.model.DietaryPreference.LOW_CARB !in pastaTags)
+    assertTrue(com.example.data.model.DietaryPreference.DAIRY_FREE !in pastaTags)
+    assertEquals(6, prefs.size)
+  }
+
+  @Test
+  fun testDietaryFilteringInRecipeSearchAndSynthesis() = runBlocking {
+    val repository = RecipeRepository(FakeRecipeDao())
+    val service = CuratedGeminiRecipeService(repository)
+
+    // 1. Vegan + Gluten-Free filter on curated templates
+    val veganGfFilters = setOf(
+      com.example.data.model.DietaryPreference.VEGAN,
+      com.example.data.model.DietaryPreference.GLUTEN_FREE
+    )
+    val veganGfResults = service.suggestRecipes(query = "", currentPantry = emptySet(), dietaryFilters = veganGfFilters).getOrNull()!!
+    assertTrue("Should return Vegan & Gluten-Free recipes", veganGfResults.isNotEmpty())
+    assertTrue(
+      "Every returned recipe must satisfy Vegan & Gluten-Free",
+      veganGfResults.all { com.example.data.model.DietaryClassifier.matchesAll(it.title, it.sourceLabel, it.ingredients, veganGfFilters) }
+    )
+
+    // 2. Low-Carb filter should exclude high-carb pasta/rice/cookies and include low-carb recipes
+    val lowCarbFilters = setOf(com.example.data.model.DietaryPreference.LOW_CARB)
+    val lowCarbResults = service.suggestRecipes(query = "", currentPantry = emptySet(), dietaryFilters = lowCarbFilters).getOrNull()!!
+    assertTrue("Should return Low-Carb recipes", lowCarbResults.isNotEmpty())
+    assertTrue(
+      "Every returned recipe must satisfy Low-Carb",
+      lowCarbResults.all { com.example.data.model.DietaryClassifier.matchesAll(it.title, it.sourceLabel, it.ingredients, lowCarbFilters) }
+    )
+
+    // 3. Dynamic synthesis adapts custom dish searches to active dietary filters
+    val customVeganLowCarb = service.suggestLocalInstant(
+      query = "tacos",
+      currentPantry = emptySet(),
+      dietaryFilters = setOf(
+        com.example.data.model.DietaryPreference.VEGAN,
+        com.example.data.model.DietaryPreference.LOW_CARB
+      )
+    )
+    assertTrue(customVeganLowCarb.isNotEmpty())
+    val adapted = customVeganLowCarb.first()
+    assertTrue(
+      "Synthesized custom recipe should satisfy Vegan + Low-Carb",
+      com.example.data.model.DietaryClassifier.matchesAll(
+        adapted.title,
+        adapted.sourceLabel,
+        adapted.ingredients,
+        setOf(
+          com.example.data.model.DietaryPreference.VEGAN,
+          com.example.data.model.DietaryPreference.LOW_CARB
+        )
+      )
+    )
+
+    // 4. Repository searchRecipes respects dietary filters
+    val repoLowCarb = repository.searchRecipes(query = "", dietaryFilters = lowCarbFilters)
+    assertTrue(
+      repoLowCarb.all { com.example.data.model.DietaryClassifier.matchesAll(it, lowCarbFilters) }
+    )
+  }
 }
 

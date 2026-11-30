@@ -3,6 +3,8 @@ package com.example.data.repository
 import com.example.data.local.GroceryItem
 import com.example.data.local.RecipeDao
 import com.example.data.local.UserRecipeState
+import com.example.data.model.DietaryClassifier
+import com.example.data.model.DietaryPreference
 import com.example.data.model.KitchenGlossaryTerm
 import com.example.data.model.KnifeCutGuide
 import com.example.data.model.Recipe
@@ -44,8 +46,14 @@ class RecipeRepository(private val recipeDao: RecipeDao) {
     }
   }
 
-  fun searchRecipes(query: String, category: RecipeCategory = RecipeCategory.ALL): List<Recipe> {
-    val base = getRecipesByCategory(category)
+  fun searchRecipes(
+    query: String,
+    category: RecipeCategory = RecipeCategory.ALL,
+    dietaryFilters: Set<DietaryPreference> = emptySet()
+  ): List<Recipe> {
+    val base = getRecipesByCategory(category).filter {
+      DietaryClassifier.matchesAll(it, dietaryFilters)
+    }
     if (query.isBlank()) return base
     val cleanQuery = query.trim().lowercase()
     return base.filter { recipe ->
