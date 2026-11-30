@@ -202,6 +202,16 @@ fun CookStartApp(viewModel: RecipeViewModel) {
           onNavigateBack = { navController.popBackStack() },
           onStartCooking = { rId, multiplier ->
             navController.navigate("guided_cooking/$rId/$multiplier")
+          },
+          onOpenShoppingList = {
+            viewModel.openShoppingListTab()
+            navController.navigate(AppDestination.MyKitchen.route) {
+              popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+              }
+              launchSingleTop = true
+              restoreState = true
+            }
           }
         )
       }

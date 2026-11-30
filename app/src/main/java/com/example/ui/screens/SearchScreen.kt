@@ -64,15 +64,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +87,7 @@ import com.example.data.model.Recipe
 import com.example.data.repository.AiRecipeSuggestion
 import com.example.ui.components.DifficultyBadge
 import com.example.ui.components.MetricChip
+import com.example.ui.components.RecipeImage
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.theme.WarningOrange
@@ -107,7 +113,7 @@ fun SearchScreen(
 
   val snackbarHostState = remember { SnackbarHostState() }
   val coroutineScope = rememberCoroutineScope()
-  var isPantrySectionExpanded by remember { mutableStateOf(true) }
+  var isPantrySectionExpanded by remember { mutableStateOf(false) }
 
   Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
@@ -127,6 +133,7 @@ fun SearchScreen(
         IngredientSearchBar(
           query = searchQuery,
           onQueryChange = { viewModel.setIngredientSearchQuery(it) },
+          onSearchSubmit = { viewModel.fetchGeminiSuggestions(0L) },
           onClear = { viewModel.setIngredientSearchQuery("") },
           modifier = Modifier.padding(horizontal = 16.dp)
         )
@@ -239,8 +246,14 @@ fun SearchScreen(
                   viewModel.addCustomGroceryItem(missing, "for ${suggestion.title}")
                 }
                 coroutineScope.launch {
-                  snackbarHostState.showSnackbar("Added ${suggestion.missingIngredients.size} items to Grocery List!")
+                  snackbarHostState.showSnackbar("Added ${suggestion.missingIngredients.size} missing items to Grocery List!")
                 }
+              }
+            },
+            onAddAllToGrocery = {
+              viewModel.addRecipeToGroceryList(suggestion.toRecipe(), 1.0)
+              coroutineScope.launch {
+                snackbarHostState.showSnackbar("Added all ${suggestion.ingredients.size} items for ${suggestion.title} to Grocery List!")
               }
             },
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -363,13 +376,13 @@ private fun SearchScreenHeader() {
         Spacer(modifier = Modifier.width(12.dp))
         Column {
           Text(
-            text = "Search by Ingredient",
+            text = "Make Anything",
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface
           )
           Text(
-            text = "Combine your pantry staples with Gemini AI recipe intelligence",
+            text = "Search pantry items or anything to make from scratch (e.g., peanut butter)",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -383,14 +396,18 @@ private fun SearchScreenHeader() {
 private fun IngredientSearchBar(
   query: String,
   onQueryChange: (String) -> Unit,
+  onSearchSubmit: () -> Unit,
   onClear: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val focusManager = LocalFocusManager.current
+  val keyboardController = LocalSoftwareKeyboardController.current
+
   OutlinedTextField(
     value = query,
     onValueChange = onQueryChange,
     placeholder = {
-      Text("Type ingredients: chicken, pasta, eggs, spinach, garlic...", fontSize = 13.sp)
+      Text("Type ingredients or anything to make: peanut butter, cookies, pasta...", fontSize = 13.sp)
     },
     leadingIcon = {
       Icon(
@@ -410,6 +427,14 @@ private fun IngredientSearchBar(
       }
     },
     singleLine = true,
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    keyboardActions = KeyboardActions(
+      onSearch = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onSearchSubmit()
+      }
+    ),
     shape = RoundedCornerShape(16.dp),
     colors = OutlinedTextFieldDefaults.colors(
       focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -625,13 +650,13 @@ private fun GeminiAiNoticeBanner() {
       Spacer(modifier = Modifier.width(8.dp))
       Column {
         Text(
-          text = "Gemini AI Suggestions • Curated Mode",
+          text = "All-Recipe Search • World Database + Beginner Guide",
           fontSize = 11.sp,
           fontWeight = FontWeight.Bold,
           color = MaterialTheme.colorScheme.onSecondaryContainer
         )
         Text(
-          text = "Recipes dynamically adapted to your pantry. Enable Firebase to connect live Gemini Cloud AI.",
+          text = "Searches worldwide dishes, ingredients, and custom from-scratch recipes automatically.",
           fontSize = 10.sp,
           color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
         )
@@ -721,6 +746,7 @@ private fun GeminiSuggestionCard(
   suggestion: AiRecipeSuggestion,
   onCookNow: () -> Unit,
   onAddMissingToGrocery: () -> Unit,
+  onAddAllToGrocery: () -> Unit,
   modifier: Modifier = Modifier
 ) {
   val hasAllItems = suggestion.missingIngredients.isEmpty()
@@ -740,8 +766,9 @@ private fun GeminiSuggestionCard(
           .fillMaxWidth()
           .height(140.dp)
       ) {
-        Image(
-          painter = painterResource(id = suggestion.imageRes),
+        RecipeImage(
+          imageUrl = suggestion.imageUrl,
+          fallbackRes = suggestion.imageRes,
           contentDescription = suggestion.title,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
@@ -778,7 +805,7 @@ private fun GeminiSuggestionCard(
               )
               Spacer(modifier = Modifier.width(4.dp))
               Text(
-                text = "GEMINI CHEF IDEA",
+                text = suggestion.sourceLabel?.uppercase() ?: "CHEF RECIPE",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onPrimary
@@ -865,6 +892,42 @@ private fun GeminiSuggestionCard(
 
         Spacer(modifier = Modifier.height(10.dp))
 
+        // Everything Needed Summary (Tools & Ingredients)
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+              text = "WHAT YOU NEED TO MAKE THIS",
+              fontSize = 10.sp,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.primary
+            )
+            if (suggestion.equipment.isNotEmpty()) {
+              Text(
+                text = "Tools: ${suggestion.equipment.joinToString(", ")}",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            if (suggestion.ingredients.isNotEmpty()) {
+              Text(
+                text = "Ingredients: ${suggestion.ingredients.joinToString(", ") { it.name }}",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
         // Gemini Chef Tip Box
         if (suggestion.geminiChefTip.isNotBlank()) {
           Surface(
@@ -914,12 +977,13 @@ private fun GeminiSuggestionCard(
             )
 
             Text(
-              text = "+ Add to Groceries",
+              text = "+ Add Missing",
               fontSize = 11.sp,
               fontWeight = FontWeight.Bold,
               color = MaterialTheme.colorScheme.primary,
               modifier = Modifier
                 .clickable(onClick = onAddMissingToGrocery)
+                .padding(horizontal = 4.dp, vertical = 6.dp)
                 .testTag("gemini_grocery_btn_${suggestion.id}")
             )
           }
@@ -934,6 +998,18 @@ private fun GeminiSuggestionCard(
           modifier = Modifier.fillMaxWidth(),
           horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+          OutlinedButton(
+            onClick = onAddAllToGrocery,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier
+              .weight(1f)
+              .testTag("gemini_add_all_grocery_btn_${suggestion.id}")
+          ) {
+            Icon(Icons.Default.AddShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Add All Items", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+          }
+
           Button(
             onClick = onCookNow,
             shape = RoundedCornerShape(10.dp),
@@ -944,7 +1020,7 @@ private fun GeminiSuggestionCard(
           ) {
             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(4.dp))
-            Text("Cook Recipe", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Cook Recipe", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
           }
         }
       }
@@ -978,8 +1054,9 @@ private fun LibraryRecipeMatchCard(
         .padding(10.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Image(
-        painter = painterResource(id = recipe.imageRes),
+      RecipeImage(
+        imageUrl = recipe.imageUrl,
+        fallbackRes = recipe.imageRes,
         contentDescription = recipe.title,
         contentScale = ContentScale.Crop,
         modifier = Modifier
@@ -1048,7 +1125,7 @@ private fun QuickIdeasSection(
   ) {
     Column(modifier = Modifier.padding(14.dp)) {
       Text(
-        text = "Popular Beginner Ingredient Combos:",
+        text = "Popular Ideas & Homemade Staples:",
         fontSize = 12.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurface
@@ -1057,6 +1134,8 @@ private fun QuickIdeasSection(
       Spacer(modifier = Modifier.height(8.dp))
 
       val ideas = listOf(
+        Triple("🥜 Homemade Peanut Butter", "peanut butter", listOf("Peanuts", "Salt")),
+        Triple("🍪 3-Ingredient PB Cookies", "peanut butter cookies", listOf("Peanut Butter", "Sugar", "Eggs")),
         Triple("🍳 The Morning Classic", "eggs, butter, bread", listOf("Eggs", "Butter", "Bread")),
         Triple("🍝 Quick Garlic Pasta", "pasta, garlic, butter, cheese", listOf("Pasta", "Garlic", "Butter", "Cheese")),
         Triple("🍗 High Protein Bowl", "chicken breast, rice, soy sauce", listOf("Chicken Breast", "Rice", "Soy Sauce")),

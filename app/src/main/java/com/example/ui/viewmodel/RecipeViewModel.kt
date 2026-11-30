@@ -9,11 +9,19 @@ import com.example.data.local.UserRecipeState
 import com.example.data.model.Difficulty
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
+import com.example.data.model.RecipeIngredient
+import com.example.data.remote.MealDbClient
+import com.example.data.remote.MealDbRecipeMapper
+import com.example.data.remote.TheMealDbApi
 import com.example.data.repository.AiRecipeSuggestion
 import com.example.data.repository.CuratedGeminiRecipeService
 import com.example.data.repository.GeminiRecipeService
 import com.example.data.repository.RecipeRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -44,12 +52,14 @@ data class TimerState(
 class RecipeViewModel(application: Application) : AndroidViewModel(application) {
 
   private val repository: RecipeRepository
+  private val mealDbApi: TheMealDbApi
   private val geminiService: GeminiRecipeService
 
   init {
     val database = AppDatabase.getDatabase(application)
     repository = RecipeRepository(database.recipeDao())
-    geminiService = CuratedGeminiRecipeService(repository)
+    mealDbApi = MealDbClient.api
+    geminiService = CuratedGeminiRecipeService(repository, mealDbApi)
   }
 
   val repositoryRef: RecipeRepository get() = repository
@@ -59,6 +69,15 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
 
   private val _selectedCategory = MutableStateFlow(RecipeCategory.ALL)
   val selectedCategory: StateFlow<RecipeCategory> = _selectedCategory.asStateFlow()
+
+  private val _onlineHomeRecipes = MutableStateFlow<List<Recipe>>(emptyList())
+  val onlineHomeRecipes: StateFlow<List<Recipe>> = _onlineHomeRecipes.asStateFlow()
+
+  private val _isHomeOnlineSearching = MutableStateFlow(false)
+  val isHomeOnlineSearching: StateFlow<Boolean> = _isHomeOnlineSearching.asStateFlow()
+
+  private val _homeSearchOfflineFallback = MutableStateFlow(false)
+  val homeSearchOfflineFallback: StateFlow<Boolean> = _homeSearchOfflineFallback.asStateFlow()
 
   private val _selectedPantryItems = MutableStateFlow<Set<String>>(emptySet())
   val selectedPantryItems: StateFlow<Set<String>> = _selectedPantryItems.asStateFlow()
@@ -85,6 +104,12 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
   private val _pantryOnlyFilter = MutableStateFlow(false)
   val pantryOnlyFilter: StateFlow<Boolean> = _pantryOnlyFilter.asStateFlow()
 
+  private val _myKitchenTabIndex = MutableStateFlow(0)
+  val myKitchenTabIndex: StateFlow<Int> = _myKitchenTabIndex.asStateFlow()
+
+  private var homeSearchJob: Job? = null
+  private var geminiSearchJob: Job? = null
+
   init {
     fetchGeminiSuggestions()
   }
@@ -105,11 +130,11 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
 
   val filteredRecipes: StateFlow<List<Recipe>> =
     combine(_searchQuery, _selectedCategory) { query, category ->
-      repository.searchRecipes(query, category)
+      repository.searchRecipes(query, category).filter { !it.isAiGenerated && !it.id.startsWith("mealdb_") }
     }.stateIn(
       scope = viewModelScope,
       started = SharingStarted.WhileSubscribed(5000),
-      initialValue = repository.allRecipes
+      initialValue = repository.allRecipes.filter { !it.isAiGenerated && !it.id.startsWith("mealdb_") }
     )
 
   val matchingIngredientRecipes: StateFlow<List<Recipe>> =
@@ -167,16 +192,105 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
 
   fun setSearchQuery(query: String) {
     _searchQuery.value = query
+    runHomeSearch(debounceMs = 250L)
+  }
+
+  fun triggerImmediateHomeSearch() {
+    runHomeSearch(debounceMs = 0L)
+  }
+
+  private fun runHomeSearch(debounceMs: Long) {
+    homeSearchJob?.cancel()
+    val clean = _searchQuery.value.trim()
+    if (clean.length < 2) {
+      _onlineHomeRecipes.value = emptyList()
+      _isHomeOnlineSearching.value = false
+      _homeSearchOfflineFallback.value = false
+      return
+    }
+
+    // Immediately show instant matching / from-scratch recipes so the user never waits on network
+    val instantRecipes = geminiService.suggestLocalInstant(
+      query = clean,
+      currentPantry = _selectedPantryItems.value
+    ).map { it.toRecipe() }
+    _onlineHomeRecipes.value = instantRecipes
+
+    homeSearchJob = viewModelScope.launch {
+      _isHomeOnlineSearching.value = true
+      _homeSearchOfflineFallback.value = false
+      if (debounceMs > 0L) delay(debounceMs)
+
+      val normalized = clean.lowercase()
+        .replace(Regex("""^(how\s+to\s+make|how\s+do\s+i\s+make|recipe\s+for|make\s+me|cook|make)\s+"""), "")
+        .replace(Regex("""\s+(recipe|from\s+scratch)$"""), "")
+        .trim()
+        .ifBlank { clean.lowercase() }
+
+      val results = mutableListOf<Recipe>()
+      var hadNetworkError = false
+      try {
+        val byName = mealDbApi.searchMealsByName(normalized).meals.orEmpty()
+        results.addAll(byName.take(12).map { MealDbRecipeMapper.toRecipe(it) })
+
+        if (results.size < 4) {
+          val firstWord = normalized.split(" ", ",").firstOrNull { it.length > 2 }
+          if (firstWord != null) {
+            val byIng = mealDbApi.filterMealsByIngredient(firstWord).meals.orEmpty().take(4)
+            val hydrated = coroutineScope {
+              byIng.filter { summary -> results.none { it.id == "mealdb_${summary.idMeal}" } }
+                .map { summary ->
+                  async {
+                    try {
+                      mealDbApi.lookupMealById(summary.idMeal).meals?.firstOrNull()
+                    } catch (e: CancellationException) {
+                      throw e
+                    } catch (_: Exception) {
+                      null
+                    }
+                  }
+                }.awaitAll().filterNotNull()
+            }
+            results.addAll(hydrated.map { MealDbRecipeMapper.toRecipe(it) })
+          }
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (_: Exception) {
+        hadNetworkError = true
+      }
+
+      results.forEach { repository.addDynamicRecipe(it) }
+      val combined = (results + instantRecipes).distinctBy { it.id }
+      _onlineHomeRecipes.value = combined
+      _homeSearchOfflineFallback.value = hadNetworkError
+      _isHomeOnlineSearching.value = false
+    }
   }
 
   fun setCategory(category: RecipeCategory) {
     _selectedCategory.value = category
   }
 
-  fun fetchGeminiSuggestions() {
-    viewModelScope.launch {
+  fun fetchGeminiSuggestions(debounceMs: Long = 0L) {
+    geminiSearchJob?.cancel()
+
+    // Show instant local/synthesized results immediately when user types a query
+    val currentQuery = _ingredientSearchQuery.value.trim()
+    if (currentQuery.isNotBlank()) {
+      val instant = geminiService.suggestLocalInstant(
+        query = currentQuery,
+        currentPantry = _selectedPantryItems.value,
+        maxMinutes = _searchTimeFilter.value,
+        difficulty = _searchDifficultyFilter.value
+      )
+      _geminiSuggestions.value = instant
+    }
+
+    geminiSearchJob = viewModelScope.launch {
       _isGeminiLoading.value = true
       _geminiErrorMessage.value = null
+      if (debounceMs > 0L) delay(debounceMs)
       val result = geminiService.suggestRecipes(
         query = _ingredientSearchQuery.value,
         currentPantry = _selectedPantryItems.value,
@@ -195,7 +309,7 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
 
   fun setIngredientSearchQuery(query: String) {
     _ingredientSearchQuery.value = query
-    fetchGeminiSuggestions()
+    fetchGeminiSuggestions(debounceMs = 250L)
   }
 
   fun setSearchTimeFilter(minutes: Int?) {
@@ -247,9 +361,27 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
+  fun setMyKitchenTab(index: Int) {
+    _myKitchenTabIndex.value = index.coerceIn(0, 1)
+  }
+
+  fun openShoppingListTab() {
+    _myKitchenTabIndex.value = 1
+  }
+
   fun addRecipeToGroceryList(recipe: Recipe, multiplier: Double) {
     viewModelScope.launch {
       repository.addIngredientsToGrocery(recipe, multiplier)
+    }
+  }
+
+  fun addSelectedRecipeIngredientsToGrocery(
+    recipe: Recipe,
+    selectedIngredients: List<RecipeIngredient>,
+    multiplier: Double
+  ) {
+    viewModelScope.launch {
+      repository.addSelectedIngredientsToGrocery(recipe, selectedIngredients, multiplier)
     }
   }
 
@@ -275,6 +407,12 @@ class RecipeViewModel(application: Application) : AndroidViewModel(application) 
   fun clearCheckedGroceryItems() {
     viewModelScope.launch {
       repository.clearCheckedGroceryItems()
+    }
+  }
+
+  fun clearAllGroceryItems() {
+    viewModelScope.launch {
+      repository.clearAllGroceryItems()
     }
   }
 

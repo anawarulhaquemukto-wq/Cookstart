@@ -85,10 +85,27 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.GroceryItem
+import com.example.data.model.KitchenGlossaryTerm
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeIngredient
+import com.example.data.model.RecipeStep
+import com.example.data.model.ShoppingAisleClassifier
 import com.example.ui.components.DifficultyBadge
+import com.example.ui.components.GlossaryTermDialog
+import com.example.ui.components.QuickTipCard
+import com.example.ui.components.QuickTipTooltipOverlay
+import com.example.ui.components.RecipeImage
+import com.example.ui.components.StepTechniquePillsRow
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.viewmodel.RecipeViewModel
@@ -101,6 +118,7 @@ fun RecipeDetailScreen(
   viewModel: RecipeViewModel,
   onNavigateBack: () -> Unit,
   onStartCooking: (String, Double) -> Unit,
+  onOpenShoppingList: () -> Unit = {},
   modifier: Modifier = Modifier
 ) {
   val recipe = viewModel.repositoryRef.getRecipeById(recipeId)
@@ -108,6 +126,7 @@ fun RecipeDetailScreen(
   val isFavorite = userStates[recipeId]?.isFavorite == true
   val isMastered = userStates[recipeId]?.isMastered == true
 
+  val context = LocalContext.current
   val snackbarHostState = remember { SnackbarHostState() }
   val scope = rememberCoroutineScope()
 
@@ -122,6 +141,9 @@ fun RecipeDetailScreen(
   val servingsMultiplier = currentServings.toDouble() / recipe.baseServings.toDouble()
   val checkedIngredients = remember { mutableStateMapOf<Int, Boolean>() }
   var showFlavorFixers by remember { mutableStateOf(false) }
+  var activeQuickTipStep by remember { mutableStateOf<RecipeStep?>(null) }
+  var selectedGlossaryTerm by remember { mutableStateOf<KitchenGlossaryTerm?>(null) }
+  var showExportShoppingSheet by remember { mutableStateOf(false) }
 
   Scaffold(
     snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -138,15 +160,10 @@ fun RecipeDetailScreen(
         },
         actions = {
           IconButton(
-            onClick = {
-              viewModel.addRecipeToGroceryList(recipe, servingsMultiplier)
-              scope.launch {
-                snackbarHostState.showSnackbar("Added ${recipe.ingredients.size} ingredients to Grocery List!")
-              }
-            },
+            onClick = { showExportShoppingSheet = true },
             modifier = Modifier.testTag("add_to_grocery_btn")
           ) {
-            Icon(Icons.Default.AddShoppingCart, contentDescription = "Add to Grocery")
+            Icon(Icons.Default.AddShoppingCart, contentDescription = "Export to Shopping List")
           }
 
           IconButton(
@@ -214,8 +231,9 @@ fun RecipeDetailScreen(
             .fillMaxWidth()
             .height(220.dp)
         ) {
-          Image(
-            painter = painterResource(id = recipe.imageRes),
+          RecipeImage(
+            imageUrl = recipe.imageUrl,
+            fallbackRes = recipe.imageRes,
             contentDescription = recipe.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -397,10 +415,7 @@ fun RecipeDetailScreen(
             currentServings = recipe.baseServings
           },
           onSyncToGrocery = {
-            viewModel.addRecipeToGroceryList(recipe, servingsMultiplier)
-            scope.launch {
-              snackbarHostState.showSnackbar("Synced ${recipe.ingredients.size} scaled ingredients ($currentServings servings) to Grocery List!")
-            }
+            showExportShoppingSheet = true
           },
           modifier = Modifier.padding(horizontal = 16.dp)
         )
@@ -418,17 +433,45 @@ fun RecipeDetailScreen(
               text = "Ingredients for $currentServings ${if (currentServings == 1) "Serving" else "Servings"}",
               style = MaterialTheme.typography.titleMedium,
               fontWeight = FontWeight.Bold,
-              color = MaterialTheme.colorScheme.onSurface
+              color = MaterialTheme.colorScheme.onSurface,
+              modifier = Modifier.weight(1f)
+            )
+
+            OutlinedButton(
+              onClick = { showExportShoppingSheet = true },
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("export_shopping_list_btn")
+            ) {
+              Icon(Icons.Default.ShoppingCart, contentDescription = null, modifier = Modifier.size(15.dp))
+              Spacer(modifier = Modifier.width(5.dp))
+              Text("Export List", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+          }
+
+          Spacer(modifier = Modifier.height(4.dp))
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "Check off items you already have at home, then export the rest:",
+              fontSize = 12.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              modifier = Modifier.weight(1f)
             )
 
             val checkedCount = checkedIngredients.values.count { it }
             if (checkedCount > 0) {
+              Spacer(modifier = Modifier.width(8.dp))
               Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = HerbSecondary.copy(alpha = 0.15f)
               ) {
                 Text(
-                  text = "$checkedCount of ${recipe.ingredients.size} Ready",
+                  text = "$checkedCount/${recipe.ingredients.size} At Home",
                   fontSize = 11.sp,
                   fontWeight = FontWeight.Bold,
                   color = HerbSecondary,
@@ -437,14 +480,6 @@ fun RecipeDetailScreen(
               }
             }
           }
-
-          Spacer(modifier = Modifier.height(4.dp))
-
-          Text(
-            text = "Quantities are dynamically adjusted for $currentServings ${if (currentServings == 1) "serving" else "servings"}. Tap to check off:",
-            fontSize = 12.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-          )
         }
       }
 
@@ -456,6 +491,40 @@ fun RecipeDetailScreen(
           servingsMultiplier = servingsMultiplier,
           isChecked = isChecked,
           onCheckedChange = { checkedIngredients[index] = it },
+          modifier = Modifier.padding(horizontal = 16.dp)
+        )
+      }
+
+      // Step-by-Step Instructions with Quick Tip Cards & Tooltip Overlays
+      item {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "Step-by-Step Instructions (${recipe.steps.size})",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+          }
+          Spacer(modifier = Modifier.height(4.dp))
+          Text(
+            text = "Tap any Quick Tip badge for detailed beginner technique guidance.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      itemsIndexed(recipe.steps) { _, step ->
+        RecipeDetailStepCard(
+          step = step,
+          glossary = viewModel.repositoryRef.glossary,
+          onOpenQuickTipOverlay = { activeQuickTipStep = step },
+          onTermClicked = { selectedGlossaryTerm = it },
           modifier = Modifier.padding(horizontal = 16.dp)
         )
       }
@@ -604,6 +673,191 @@ fun RecipeDetailScreen(
           }
         }
       }
+    }
+  }
+
+  // Quick Tip & Technique Tooltip Overlay
+  activeQuickTipStep?.let { tipStep ->
+    val textLower = "${tipStep.shortTitle} ${tipStep.instruction}".lowercase()
+    val matchedTerms = viewModel.repositoryRef.glossary.filter { term ->
+      val keyword = term.term.substringBefore(" ").substringBefore("(").trim().lowercase()
+      keyword.length >= 4 && textLower.contains(keyword)
+    }
+    QuickTipTooltipOverlay(
+      step = tipStep,
+      matchedGlossaryTerms = matchedTerms,
+      onDismiss = { activeQuickTipStep = null }
+    )
+  }
+
+  selectedGlossaryTerm?.let { term ->
+    GlossaryTermDialog(
+      term = term,
+      onDismiss = { selectedGlossaryTerm = null }
+    )
+  }
+
+  if (showExportShoppingSheet) {
+    ExportShoppingListBottomSheet(
+      recipe = recipe,
+      currentServings = currentServings,
+      servingsMultiplier = servingsMultiplier,
+      alreadyHaveIndices = checkedIngredients.filterValues { it }.keys,
+      onDismiss = { showExportShoppingSheet = false },
+      onExportToInAppList = { selectedIngredients ->
+        viewModel.addSelectedRecipeIngredientsToGrocery(recipe, selectedIngredients, servingsMultiplier)
+        showExportShoppingSheet = false
+        scope.launch {
+          val result = snackbarHostState.showSnackbar(
+            message = "Exported ${selectedIngredients.size} items to your Shopping List!",
+            actionLabel = "View List",
+            duration = SnackbarDuration.Long
+          )
+          if (result == SnackbarResult.ActionPerformed) {
+            onOpenShoppingList()
+          }
+        }
+      },
+      onShareText = { selectedIngredients ->
+        val items = selectedIngredients.map { ing ->
+          val qty = ing.formatAmount(servingsMultiplier)
+          GroceryItem(
+            recipeId = recipe.id,
+            name = ing.name,
+            amount = if (qty.isNotBlank()) "$qty ${ing.unit}".trim() else ing.unit,
+            category = recipe.title
+          )
+        }
+        val formatted = ShoppingAisleClassifier.formatStructuredChecklist(items)
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+          type = "text/plain"
+          putExtra(Intent.EXTRA_SUBJECT, "${recipe.title} Shopping List")
+          putExtra(Intent.EXTRA_TEXT, formatted)
+        }
+        context.startActivity(Intent.createChooser(sendIntent, "Export Shopping List"))
+      }
+    )
+  }
+}
+
+@Composable
+private fun RecipeDetailStepCard(
+  step: RecipeStep,
+  glossary: List<KitchenGlossaryTerm>,
+  onOpenQuickTipOverlay: () -> Unit,
+  onTermClicked: (KitchenGlossaryTerm) -> Unit,
+  modifier: Modifier = Modifier
+) {
+  Card(
+    shape = RoundedCornerShape(16.dp),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("detail_step_card_${step.stepNumber}")
+  ) {
+    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
+        ) {
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(28.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Text(
+                text = "${step.stepNumber}",
+                color = MaterialTheme.colorScheme.onPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(10.dp))
+          Text(
+            text = step.shortTitle,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+        }
+
+        if (step.timerSeconds != null) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+              Icon(
+                imageVector = Icons.Default.Timer,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(13.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              val mins = (step.timerSeconds / 60).coerceAtLeast(1)
+              Text(
+                text = "${mins}m",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+        }
+      }
+
+      Text(
+        text = step.instruction,
+        fontSize = 14.sp,
+        lineHeight = 21.sp,
+        color = MaterialTheme.colorScheme.onSurface
+      )
+
+      // Visual Cue Line
+      Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(text = "👀", fontSize = 15.sp)
+          Spacer(modifier = Modifier.width(8.dp))
+          Text(
+            text = step.visualCue,
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSecondaryContainer
+          )
+        }
+      }
+
+      // Interactive Quick Tip Pill + Technique Explainers
+      StepTechniquePillsRow(
+        step = step,
+        glossary = glossary,
+        onTermClicked = onTermClicked,
+        onQuickTipClicked = onOpenQuickTipOverlay
+      )
+
+      // Collapsible Quick Tip Card (collapsed by default in overview so list stays scannable, tap to expand or tap Details for overlay)
+      QuickTipCard(
+        step = step,
+        onOpenOverlay = onOpenQuickTipOverlay,
+        initiallyExpanded = false
+      )
     }
   }
 }
@@ -1014,3 +1268,176 @@ private fun IngredientCheckableRow(
     }
   }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ExportShoppingListBottomSheet(
+  recipe: Recipe,
+  currentServings: Int,
+  servingsMultiplier: Double,
+  alreadyHaveIndices: Set<Int>,
+  onDismiss: () -> Unit,
+  onExportToInAppList: (List<RecipeIngredient>) -> Unit,
+  onShareText: (List<RecipeIngredient>) -> Unit
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val selectedIndices = remember(recipe.id, alreadyHaveIndices) {
+    val map = mutableStateMapOf<Int, Boolean>()
+    recipe.ingredients.forEachIndexed { index, _ ->
+      map[index] = index !in alreadyHaveIndices
+    }
+    if (map.values.none { it }) {
+      recipe.ingredients.indices.forEach { map[it] = true }
+    }
+    map
+  }
+
+  val groupedByAisle = remember(recipe.id) {
+    recipe.ingredients.mapIndexed { idx, ing -> idx to ing }
+      .groupBy { (_, ing) -> ShoppingAisleClassifier.classify(ing.name) }
+      .toSortedMap(compareBy { it.sortOrder })
+  }
+
+  val selectedList = recipe.ingredients.filterIndexed { idx, _ -> selectedIndices[idx] == true }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 24.dp)
+    ) {
+      Text(
+        text = "Export to Shopping List",
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.ExtraBold,
+        color = MaterialTheme.colorScheme.onSurface
+      )
+      Text(
+        text = "${recipe.title} ($currentServings ${if (currentServings == 1) "serving" else "servings"}) — organized by store aisle",
+        fontSize = 12.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+      )
+
+      Spacer(modifier = Modifier.height(10.dp))
+
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+          selected = selectedList.size == recipe.ingredients.size,
+          onClick = {
+            recipe.ingredients.indices.forEach { selectedIndices[it] = true }
+          },
+          label = { Text("Select All (${recipe.ingredients.size})", fontSize = 11.sp) }
+        )
+        if (alreadyHaveIndices.isNotEmpty()) {
+          FilterChip(
+            selected = selectedList.size == recipe.ingredients.size - alreadyHaveIndices.size,
+            onClick = {
+              recipe.ingredients.indices.forEach { selectedIndices[it] = it !in alreadyHaveIndices }
+            },
+            label = { Text("Only Missing (${recipe.ingredients.size - alreadyHaveIndices.size})", fontSize = 11.sp) }
+          )
+        }
+      }
+
+      Spacer(modifier = Modifier.height(8.dp))
+
+      LazyColumn(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(280.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        groupedByAisle.forEach { (aisle, aislePairs) ->
+          item(key = "aisle_${aisle.name}") {
+            Text(
+              text = aisle.displayName.uppercase(),
+              fontSize = 11.sp,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(top = 6.dp, bottom = 2.dp)
+            )
+          }
+          itemsIndexed(aislePairs, key = { _, pair -> "export_ing_${pair.first}" }) { _, (origIdx, ing) ->
+            val isSelected = selectedIndices[origIdx] == true
+            val scaledAmt = ing.formatAmount(servingsMultiplier)
+            val qtyStr = if (scaledAmt.isNotBlank()) "$scaledAmt ${ing.unit}".trim() else ing.unit
+
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f),
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable { selectedIndices[origIdx] = !isSelected }
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+              ) {
+                Checkbox(
+                  checked = isSelected,
+                  onCheckedChange = { selectedIndices[origIdx] = it }
+                )
+                Text(
+                  text = ing.name,
+                  fontSize = 14.sp,
+                  fontWeight = FontWeight.Medium,
+                  modifier = Modifier.weight(1f)
+                )
+                if (qtyStr.isNotBlank()) {
+                  Text(
+                    text = qtyStr,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+
+      Spacer(modifier = Modifier.height(14.dp))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        OutlinedButton(
+          onClick = { if (selectedList.isNotEmpty()) onShareText(selectedList) },
+          enabled = selectedList.isNotEmpty(),
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .weight(0.9f)
+            .height(48.dp)
+            .testTag("share_shopping_list_btn")
+        ) {
+          Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Share", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+
+        Button(
+          onClick = { if (selectedList.isNotEmpty()) onExportToInAppList(selectedList) },
+          enabled = selectedList.isNotEmpty(),
+          shape = RoundedCornerShape(12.dp),
+          colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+          modifier = Modifier
+            .weight(1.4f)
+            .height(48.dp)
+            .testTag("confirm_export_shopping_btn")
+        ) {
+          Icon(Icons.Default.AddShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Save to List (${selectedList.size})", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+

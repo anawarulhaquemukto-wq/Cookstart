@@ -59,8 +59,41 @@ data class RecipeStep(
   val timerSeconds: Int? = null,
   val beginnerAlert: String? = null, // e.g. "Watch out: Garlic burns in 30 seconds! Keep stirring."
   val equipmentNeeded: String? = null,
-  val stepIngredients: List<String> = emptyList()
-)
+  val stepIngredients: List<String> = emptyList(),
+  val quickTip: String? = null,
+  val techniqueName: String? = null
+) {
+  fun resolvedQuickTip(): Pair<String, String> {
+    if (!quickTip.isNullOrBlank()) {
+      return (techniqueName ?: "Chef Technique") to quickTip
+    }
+    val lower = "$shortTitle $instruction".lowercase()
+    return when {
+      lower.contains("boil") || lower.contains("pasta water") ->
+        "Salting & Boiling" to "Put a lid on the pot to bring water to a boil 30% faster, then remove the lid once pasta goes in so it doesn't foam over."
+      lower.contains("emulsif") || lower.contains("pasta water") ->
+        "Emulsifying Sauce" to "Starchy pasta water acts like natural glue — tossing briskly binds oil, butter, and water into a glossy restaurant sauce."
+      lower.contains("garlic") ->
+        "Gentle Aromatics" to "Add garlic to warm (not smoking!) fat and keep it moving. Once you smell it strongly, it's seconds away from browning."
+      lower.contains("sear") || lower.contains("brown") || lower.contains("crust") ->
+        "High-Heat Searing" to "Resist the urge to poke or flip early! Food naturally releases from the pan once a crisp golden crust forms."
+      lower.contains("simmer") ->
+        "Gentle Simmering" to "A true simmer has lazy bubbles breaking the surface every second or two — if it's splashing hard, turn the dial down one notch."
+      lower.contains("whisk") || lower.contains("batter") || lower.contains("custard") ->
+        "Whisking & Folding" to "Whisk with brisk circular wrist flicks to trap air evenly; if making batter, stop whisking as soon as dry streaks disappear so it stays tender."
+      lower.contains("blend") || lower.contains("process") || lower.contains("pulse") ->
+        "Blending & Scraping" to "Stop the blender or food processor every 45 seconds to scrape down the sides so everything turns silky smooth together."
+      lower.contains("roast") || lower.contains("bake") || lower.contains("preheat") ->
+        "Even Oven Heat" to "Place your tray on the middle oven rack for the most balanced heat circulation, and preheat fully before baking."
+      lower.contains("chop") || lower.contains("slice") || lower.contains("dice") || lower.contains("mince") ->
+        "Knife Control (Bear Claw)" to "Tuck your fingertips inward like a bear claw and rest the flat side of the knife blade gently against your middle knuckles."
+      lower.contains("melt") || lower.contains("cheese") ->
+        "Residual Heat Melt" to "Turn off the burner slightly before cheese is 100% melted — trapped residual pan heat finishes the melt without separating oils."
+      else ->
+        "Steady Temperature" to "Give your pan 60 seconds to preheat before adding ingredients, and taste as you go so you can adjust seasoning early."
+    }
+  }
+}
 
 data class Recipe(
   val id: String,
@@ -79,7 +112,9 @@ data class Recipe(
   val whyThisWorks: String,
   val flavorFixers: List<String> = emptyList(),
   val keyPantryItems: List<String> = emptyList(),
-  val isAiGenerated: Boolean = false
+  val isAiGenerated: Boolean = false,
+  val imageUrl: String? = null,
+  val sourceLabel: String? = null
 ) {
   val totalTimeMinutes: Int get() = prepTimeMinutes + cookTimeMinutes
 }

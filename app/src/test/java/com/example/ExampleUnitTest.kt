@@ -3,6 +3,11 @@ package com.example
 import com.example.data.local.GroceryItem
 import com.example.data.local.RecipeDao
 import com.example.data.local.UserRecipeState
+import com.example.data.remote.MealDbFilterResponse
+import com.example.data.remote.MealDbItem
+import com.example.data.remote.MealDbRecipeMapper
+import com.example.data.remote.MealDbResponse
+import com.example.data.remote.TheMealDbApi
 import com.example.data.repository.CuratedGeminiRecipeService
 import com.example.data.repository.RecipeRepository
 import kotlinx.coroutines.flow.Flow
@@ -105,6 +110,242 @@ class ExampleUnitTest {
     assertEquals("3/4", cupIngredient.formatAmount(3.0))
     // 0.25 * 4.0 = 1
     assertEquals("1", cupIngredient.formatAmount(4.0))
+  }
+
+  @Test
+  fun testQuickTipResolutionForSteps() {
+    val customStep = com.example.data.model.RecipeStep(
+      stepNumber = 1,
+      shortTitle = "Blend Peanuts",
+      instruction = "Process until smooth.",
+      visualCue = "Glossy butter",
+      techniqueName = "Emulsifying Nuts",
+      quickTip = "Wait through the crumbly stage so natural peanut oils release."
+    )
+    val (customTitle, customBody) = customStep.resolvedQuickTip()
+    assertEquals("Emulsifying Nuts", customTitle)
+    assertEquals("Wait through the crumbly stage so natural peanut oils release.", customBody)
+
+    val fallbackStep = com.example.data.model.RecipeStep(
+      stepNumber = 2,
+      shortTitle = "Whisk Eggs Gently",
+      instruction = "Whisk the eggs in a bowl until smooth.",
+      visualCue = "Even pale yellow"
+    )
+    val (fallbackTitle, fallbackBody) = fallbackStep.resolvedQuickTip()
+    assertTrue("Fallback technique title should not be blank", fallbackTitle.isNotBlank())
+    assertTrue("Fallback tip body should explain whisking", fallbackBody.contains("whisk", ignoreCase = true))
+  }
+
+  @Test
+  fun testPeanutButterFromScratchRecipeSearch() = runBlocking {
+    val repository = RecipeRepository(FakeRecipeDao())
+    val service = CuratedGeminiRecipeService(repository)
+
+    val result = service.suggestRecipes(query = "peanut butter", currentPantry = emptySet())
+    assertTrue(result.isSuccess)
+    val suggestions = result.getOrNull()!!
+    assertTrue(suggestions.isNotEmpty())
+
+    val top = suggestions.first()
+    assertEquals("ai_homemade_peanut_butter", top.id)
+    assertTrue("Peanut butter recipe should include equipment needed", top.equipment.isNotEmpty())
+    assertTrue("Peanut butter recipe should include peanuts", top.ingredients.any { it.name.contains("Peanut", ignoreCase = true) })
+    assertTrue("Peanut butter steps should provide Quick Tips", top.steps.all { it.resolvedQuickTip().second.isNotBlank() })
+  }
+
+  @Test
+  fun testUniversalSynthesisMakesEverything() = runBlocking {
+    val repository = RecipeRepository(FakeRecipeDao())
+    val service = CuratedGeminiRecipeService(repository)
+
+    val queries = listOf("almond butter", "chocolate chip cookies", "strawberry smoothie", "tomato soup")
+    for (q in queries) {
+      val result = service.suggestRecipes(query = q, currentPantry = emptySet())
+      assertTrue("Query '$q' should succeed", result.isSuccess)
+      val top = result.getOrNull()!!.first()
+      assertTrue("'$q' should include equipment", top.equipment.isNotEmpty())
+      assertTrue("'$q' should include ingredients", top.ingredients.isNotEmpty())
+      assertTrue("'$q' should include steps", top.steps.isNotEmpty())
+      assertTrue("'$q' should include Quick Tips", top.steps.all { it.resolvedQuickTip().second.isNotBlank() })
+    }
+  }
+
+  @Test
+  fun testMealDbMeasureParsingAndRecipeMapping() {
+    val (mixedAmt, mixedUnit) = MealDbRecipeMapper.parseMeasure("1 1/2 cups")
+    assertEquals(1.5, mixedAmt, 0.01)
+    assertEquals("cups", mixedUnit)
+
+    val (uniAmt, uniUnit) = MealDbRecipeMapper.parseMeasure("½ tsp")
+    assertEquals(0.5, uniAmt, 0.01)
+    assertEquals("tsp", uniUnit)
+
+    val (attachedAmt, attachedUnit) = MealDbRecipeMapper.parseMeasure("200g")
+    assertEquals(200.0, attachedAmt, 0.01)
+    assertEquals("g", attachedUnit)
+
+    val sampleMeal = MealDbItem(
+      idMeal = "52772",
+      strMeal = "Teriyaki Chicken Casserole",
+      strCategory = "Chicken",
+      strArea = "Japanese",
+      strInstructions = "Preheat oven to 350F. Simmer soy sauce and honey in a saucepan for 5 minutes until thick. Bake chicken for 30 minutes until golden.",
+      strMealThumb = "https://www.themealdb.com/images/media/meals/wvpsxx1468256321.jpg",
+      strIngredient1 = "Soy Sauce",
+      strMeasure1 = "3/4 cup",
+      strIngredient2 = "Chicken Thighs",
+      strMeasure2 = "500g"
+    )
+
+    val recipe = MealDbRecipeMapper.toRecipe(sampleMeal)
+    assertEquals("mealdb_52772", recipe.id)
+    assertEquals("Teriyaki Chicken Casserole", recipe.title)
+    assertEquals("Japanese • Chicken", recipe.sourceLabel)
+    assertEquals("https://www.themealdb.com/images/media/meals/wvpsxx1468256321.jpg", recipe.imageUrl)
+    assertEquals(2, recipe.ingredients.size)
+    assertEquals("1 1/2", recipe.ingredients.first().formatAmount(2.0))
+    assertTrue("Mapped steps should include extracted timers", recipe.steps.any { it.timerSeconds != null })
+    assertTrue("Mapped steps should have Quick Tips", recipe.steps.all { it.resolvedQuickTip().second.isNotBlank() })
+  }
+
+  @Test
+  fun testOnlineAllRecipeSearchIntegration() = runBlocking {
+    val fakeApi = object : TheMealDbApi {
+      override suspend fun searchMealsByName(query: String): MealDbResponse {
+        return if (query.contains("tikka", ignoreCase = true)) {
+          MealDbResponse(
+            meals = listOf(
+              MealDbItem(
+                idMeal = "52795",
+                strMeal = "Chicken Handi Tikka",
+                strCategory = "Chicken",
+                strArea = "Indian",
+                strInstructions = "Sauté onions and garlic for 5 minutes. Simmer spiced tomato sauce for 15 minutes.",
+                strMealThumb = "https://www.themealdb.com/images/media/meals/wyxwsp1486979827.jpg",
+                strIngredient1 = "Chicken",
+                strMeasure1 = "500g",
+                strIngredient2 = "Garlic",
+                strMeasure2 = "3 cloves"
+              )
+            )
+          )
+        } else {
+          MealDbResponse(meals = emptyList())
+        }
+      }
+
+      override suspend fun filterMealsByIngredient(ingredient: String) = MealDbFilterResponse(emptyList())
+      override suspend fun filterMealsByCategory(category: String) = MealDbFilterResponse(emptyList())
+      override suspend fun lookupMealById(id: String) = MealDbResponse(emptyList())
+      override suspend fun searchMealsByFirstLetter(letter: String) = MealDbResponse(emptyList())
+    }
+
+    val repository = RecipeRepository(FakeRecipeDao())
+    val service = CuratedGeminiRecipeService(repository, fakeApi)
+
+    val result = service.suggestRecipes(query = "tikka masala", currentPantry = setOf("Garlic"))
+    assertTrue(result.isSuccess)
+    val suggestions = result.getOrNull()!!
+    assertTrue(suggestions.any { it.id == "mealdb_52795" })
+
+    val tikka = suggestions.first { it.id == "mealdb_52795" }
+    assertEquals("Indian • Chicken", tikka.sourceLabel)
+    assertNotNull("Online recipe should be registered in RecipeRepository", repository.getRecipeById("mealdb_52795"))
+  }
+
+  @Test
+  fun testInstantSearchNaturalLanguageAccess() {
+    val repository = RecipeRepository(FakeRecipeDao())
+    val service = CuratedGeminiRecipeService(repository)
+
+    val pbInstant = service.suggestLocalInstant("how to make peanut butter", emptySet())
+    assertTrue("Instant search should return results immediately", pbInstant.isNotEmpty())
+    assertEquals("ai_homemade_peanut_butter", pbInstant.first().id)
+    assertNotNull("Instant result must be accessible in repository right away", repository.getRecipeById("ai_homemade_peanut_butter"))
+
+    val lasagnaInstant = service.suggestLocalInstant("lasagna recipe", emptySet())
+    assertTrue("Custom dish query should immediately yield a cookable recipe", lasagnaInstant.isNotEmpty())
+    val top = lasagnaInstant.first()
+    assertNotNull("Custom instant result must be accessible in repository right away", repository.getRecipeById(top.id))
+  }
+
+  @Test
+  fun testShoppingAisleClassificationAndStructuredChecklist() {
+    val classifier = com.example.data.model.ShoppingAisleClassifier
+
+    assertEquals(com.example.data.model.ShoppingAisle.PRODUCE, classifier.classify("Fresh Garlic"))
+    assertEquals(com.example.data.model.ShoppingAisle.PRODUCE, classifier.classify("Red Bell Pepper"))
+    assertEquals(com.example.data.model.ShoppingAisle.DAIRY_EGGS, classifier.classify("Large Eggs"))
+    assertEquals(com.example.data.model.ShoppingAisle.MEAT_SEAFOOD, classifier.classify("Chicken Breast"))
+    assertEquals(com.example.data.model.ShoppingAisle.BAKERY, classifier.classify("Sourdough Bread"))
+    assertEquals(com.example.data.model.ShoppingAisle.PANTRY, classifier.classify("Creamy Peanut Butter"))
+    assertEquals(com.example.data.model.ShoppingAisle.SPICES_OILS, classifier.classify("Extra Virgin Olive Oil"))
+    assertEquals(com.example.data.model.ShoppingAisle.SPICES_OILS, classifier.classify("Red Pepper Flakes"))
+
+    val items = listOf(
+      GroceryItem(id = 1, recipeId = "r1", name = "Peanut Butter", amount = "1/2 cup", isChecked = true, category = "PB Toast"),
+      GroceryItem(id = 2, recipeId = "r1", name = "Garlic", amount = "2 cloves", isChecked = false, category = "Pasta"),
+      GroceryItem(id = 3, recipeId = "r2", name = "Large Eggs", amount = "4 large", isChecked = false, category = "Scrambled Eggs")
+    )
+
+    val grouped = classifier.groupByAisle(items)
+    val aisleOrder = grouped.keys.toList()
+    assertEquals(
+      listOf(
+        com.example.data.model.ShoppingAisle.PRODUCE,
+        com.example.data.model.ShoppingAisle.DAIRY_EGGS,
+        com.example.data.model.ShoppingAisle.PANTRY
+      ),
+      aisleOrder
+    )
+
+    val checklist = classifier.formatStructuredChecklist(items)
+    assertTrue(checklist.contains("Produce:"))
+    assertTrue(checklist.contains("[ ] Garlic — 2 cloves (Pasta)"))
+    assertTrue(checklist.contains("Dairy & Eggs:"))
+    assertTrue(checklist.contains("[ ] Large Eggs — 4 large (Scrambled Eggs)"))
+    assertTrue(checklist.contains("Pantry & Grains:"))
+    assertTrue(checklist.contains("[x] Peanut Butter — 1/2 cup (PB Toast)"))
+  }
+
+  @Test
+  fun testSelectiveScaledExportToShoppingList() = runBlocking {
+    val captured = mutableListOf<GroceryItem>()
+    val capturingDao = object : RecipeDao {
+      override fun getAllUserRecipeStates(): Flow<List<UserRecipeState>> = flowOf(emptyList())
+      override fun getUserRecipeState(recipeId: String): Flow<UserRecipeState?> = flowOf(null)
+      override suspend fun getUserRecipeStateSync(recipeId: String): UserRecipeState? = null
+      override suspend fun insertOrUpdateUserRecipeState(state: UserRecipeState) {}
+      override suspend fun updateFavorite(recipeId: String, isFavorite: Boolean) {}
+      override suspend fun markMastered(recipeId: String, isMastered: Boolean, timestamp: Long) {}
+      override suspend fun updateNotesAndRating(recipeId: String, notes: String, rating: Int) {}
+      override fun getAllGroceryItems(): Flow<List<GroceryItem>> = flowOf(captured.toList())
+      override suspend fun insertGroceryItem(item: GroceryItem): Long {
+        captured.add(item)
+        return captured.size.toLong()
+      }
+      override suspend fun insertGroceryItems(items: List<GroceryItem>) {
+        captured.addAll(items)
+      }
+      override suspend fun updateGroceryItem(item: GroceryItem) {}
+      override suspend fun deleteGroceryItem(id: Long) {}
+      override suspend fun clearCheckedGroceryItems() {}
+      override suspend fun clearAllGroceryItems() {
+        captured.clear()
+      }
+    }
+
+    val repository = RecipeRepository(capturingDao)
+    val recipe = com.example.data.sample.RecipeSampleData.recipes.first()
+    val subset = recipe.ingredients.take(2)
+
+    repository.addSelectedIngredientsToGrocery(recipe, subset, multiplier = 2.0)
+
+    assertEquals(2, captured.size)
+    assertTrue(captured.all { it.recipeId == recipe.id && it.category == recipe.title && !it.isChecked })
+    val firstExpectedAmount = "${subset[0].formatAmount(2.0)} ${subset[0].unit}".trim()
+    assertEquals(firstExpectedAmount, captured[0].amount)
   }
 }
 

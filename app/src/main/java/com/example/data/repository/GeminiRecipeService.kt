@@ -6,6 +6,12 @@ import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
 import com.example.data.model.RecipeIngredient
 import com.example.data.model.RecipeStep
+import com.example.data.remote.MealDbRecipeMapper
+import com.example.data.remote.TheMealDbApi
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 
 data class AiRecipeSuggestion(
@@ -27,7 +33,9 @@ data class AiRecipeSuggestion(
   val keyPantryItems: List<String> = emptyList(),
   val matchedPantryItems: List<String> = emptyList(),
   val missingIngredients: List<String> = emptyList(),
-  val geminiChefTip: String = ""
+  val geminiChefTip: String = "",
+  val imageUrl: String? = null,
+  val sourceLabel: String? = null
 ) {
   val totalTimeMinutes: Int get() = prepTimeMinutes + cookTimeMinutes
 
@@ -56,12 +64,21 @@ data class AiRecipeSuggestion(
       whyThisWorks = whyThisWorks,
       flavorFixers = flavorFixers,
       keyPantryItems = keyPantryItems,
-      isAiGenerated = true
+      isAiGenerated = true,
+      imageUrl = imageUrl,
+      sourceLabel = sourceLabel
     )
   }
 }
 
 interface GeminiRecipeService {
+  fun suggestLocalInstant(
+    query: String,
+    currentPantry: Set<String>,
+    maxMinutes: Int? = null,
+    difficulty: Difficulty? = null
+  ): List<AiRecipeSuggestion>
+
   suspend fun suggestRecipes(
     query: String,
     currentPantry: Set<String>,
@@ -71,7 +88,8 @@ interface GeminiRecipeService {
 }
 
 class CuratedGeminiRecipeService(
-  private val repository: RecipeRepository
+  private val repository: RecipeRepository,
+  private val mealDbApi: TheMealDbApi? = null
 ) : GeminiRecipeService {
 
   private val libraryAiRecipes = listOf(
@@ -576,30 +594,306 @@ class CuratedGeminiRecipeService(
       ),
       keyPantryItems = listOf("Broccoli", "Garlic", "Olive Oil", "Butter", "Cheese"),
       geminiChefTip = "Gemini Insight: Searing first builds flavor, while trapped steam quickly cooks the thick stems without turning the delicate florets to mush."
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_homemade_peanut_butter",
+      title = "Homemade Creamy Roasted Peanut Butter",
+      tagline = "Rich, silky, 100% real peanut butter made from scratch in 8 minutes — no stabilizers needed.",
+      category = RecipeCategory.FIVE_INGREDIENTS,
+      difficulty = Difficulty.SUPER_EASY,
+      prepTimeMinutes = 2,
+      cookTimeMinutes = 6,
+      baseServings = 8,
+      imageRes = R.drawable.img_hero_cooking,
+      equipment = listOf(
+        "Food processor or high-speed blender",
+        "Silicone or rubber spatula",
+        "Baking sheet (only if roasting raw peanuts)",
+        "Clean glass jar with lid for storage"
+      ),
+      ingredients = listOf(
+        RecipeIngredient("Roasted Unsalted Peanuts", 2.0, "cups", "about 280g; warm peanuts blend twice as fast!", "If starting with raw peanuts, roast at 350°F for 10 mins first"),
+        RecipeIngredient("Salt", 0.5, "tsp", "fine sea salt or kosher salt", "Skip if your peanuts are already salted"),
+        RecipeIngredient("Honey or Maple Syrup", 1.0, "tbsp", "optional, for classic sweet-savory balance"),
+        RecipeIngredient("Neutral Oil (Peanut or Canola)", 1.0, "tbsp", "optional, only if you want extra pourable smoothness")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Warm Peanuts for Fast Oil Release",
+          instruction = "Place peanuts into your food processor bowl. If your peanuts are cold from the pantry, warm them in a dry skillet over medium-low heat for 2 minutes first so their natural oils flow easily.",
+          visualCue = "Peanuts smell deeply nutty and feel slightly warm to the touch.",
+          timerSeconds = 120,
+          beginnerAlert = "Never skip warming cold nuts if you have a basic blender — warm oil blends effortlessly!",
+          equipmentNeeded = "Food processor or blender",
+          stepIngredients = listOf("Peanuts (2 cups)"),
+          techniqueName = "Oil Release Warming",
+          quickTip = "Warm nuts release their natural fats faster, cutting total blending time in half and saving your blender motor from overheating."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Process Stage 1: Crumbly Meal to Clumpy Ball",
+          instruction = "Blend peanuts continuously for 2 minutes. They will first turn into fine sandy crumbs, then suddenly clump into a thick, dry-looking dough ball. Stop and scrape down the sides with your spatula.",
+          visualCue = "Peanuts look like damp sand and then stick together in a thick paste ball.",
+          timerSeconds = 120,
+          beginnerAlert = "Don't panic when it looks dry and clumpy at minute 2 — this happens right before the oils break free!",
+          equipmentNeeded = "Food processor, Silicone spatula",
+          stepIngredients = listOf("Peanuts"),
+          techniqueName = "Scraping & Pulsing",
+          quickTip = "Every 45-60 seconds, pause the machine and scrape the walls and under the blade so no unblended chunks hide in the corners."
+        ),
+        RecipeStep(
+          stepNumber = 3,
+          shortTitle = "Process Stage 2: Smooth & Glossy Transformation",
+          instruction = "Keep blending for another 2-3 minutes. Suddenly the dry ball will collapse into a shiny, creamy swirl! Stop, add salt (and honey/oil if desired), and blend 30 seconds more until velvety smooth.",
+          visualCue = "Silky, glossy ribbon swirls that slowly level out when you stop the blade.",
+          timerSeconds = 180,
+          beginnerAlert = "Wait until the peanut butter is ALREADY smooth before adding honey — adding liquid honey too early can make it seize up!",
+          equipmentNeeded = "Food processor",
+          stepIngredients = listOf("Salt (1/2 tsp)", "Honey (optional)", "Neutral oil (optional)"),
+          techniqueName = "Emulsification Timing",
+          quickTip = "Always add liquid sweeteners like honey AFTER the nuts turn completely creamy; adding sugar/liquid early causes proteins to clump."
+        ),
+        RecipeStep(
+          stepNumber = 4,
+          shortTitle = "Jar, Cool & Store",
+          instruction = "Scoop your warm, fresh peanut butter into a clean glass jar using your spatula. Let it cool uncovered for 15 minutes before sealing the lid so steam doesn't cause condensation.",
+          visualCue = "Thickens slightly as it cools to room temperature into classic spreadable texture.",
+          timerSeconds = 60,
+          equipmentNeeded = "Glass jar, Spatula",
+          stepIngredients = emptyList(),
+          techniqueName = "Condensation-Free Cooling",
+          quickTip = "Homemade peanut butter keeps fresh in the pantry for 2 weeks or in the fridge for up to 2 months. Stir if natural oil rises slightly."
+        )
+      ),
+      mistakesToAvoid = listOf(
+        "Stopping at the clumpy stage and assuming something went wrong — keep blending 2 more minutes!",
+        "Adding honey or water while the peanuts are still crumbly, which causes seizing."
+      ),
+      whyThisWorks = "High-speed blades shear open microscopic oil cells inside roasted peanuts, turning solid nut meal into a fluid fat suspension without needing artificial palm oil.",
+      flavorFixers = listOf(
+        "Want crunchy peanut butter? Pulse 1/3 cup extra roasted peanuts for 3 seconds at the very end and fold in.",
+        "Too thick? Blend in 1 teaspoon of neutral oil or melted coconut oil."
+      ),
+      keyPantryItems = listOf("Peanuts", "Salt", "Honey / Maple Syrup"),
+      geminiChefTip = "Gemini Insight: All you truly need for homemade peanut butter is peanuts and a food processor. Patience past the 'clumpy ball' stage unlocks glossy, creamy perfection!"
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_peanut_butter_cookies",
+      title = "3-Ingredient Chewy Peanut Butter Cookies",
+      tagline = "Crisp golden edges and soft, melt-in-your-mouth centers in 15 minutes — zero flour required.",
+      category = RecipeCategory.FIVE_INGREDIENTS,
+      difficulty = Difficulty.SUPER_EASY,
+      prepTimeMinutes = 5,
+      cookTimeMinutes = 10,
+      baseServings = 12,
+      imageRes = R.drawable.img_recipe_pancakes,
+      equipment = listOf(
+        "Medium mixing bowl",
+        "Baking sheet",
+        "Parchment paper or lightly greased foil",
+        "Fork (for classic crisscross pattern)",
+        "Spoon or cookie scoop"
+      ),
+      ingredients = listOf(
+        RecipeIngredient("Peanut Butter", 1.0, "cup", "creamy or crunchy"),
+        RecipeIngredient("Sugar (White or Brown)", 0.75, "cup", "brown sugar makes them extra chewy"),
+        RecipeIngredient("Egg", 1.0, "whole", "large, room temperature"),
+        RecipeIngredient("Salt", 0.25, "tsp", "pinch if using unsalted peanut butter")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Preheat Oven & Line Tray",
+          instruction = "Preheat your oven to 350°F (175°C). Line a baking sheet with parchment paper so cookies slide right off cleanly.",
+          visualCue = "Oven light clicks off / thermometer hits 350°F.",
+          timerSeconds = 60,
+          equipmentNeeded = "Oven, Baking sheet, Parchment paper",
+          stepIngredients = emptyList(),
+          techniqueName = "Preheating & Lining",
+          quickTip = "Parchment paper prevents burnt bottoms and makes cleanup effortless — never skip lining your baking sheet!"
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Mix Thick Cookie Dough",
+          instruction = "In a mixing bowl, stir peanut butter, sugar, egg, and pinch of salt with a spoon or spatula for 1 minute until smooth, thick, and glossy.",
+          visualCue = "Dough pulls away cleanly from the bowl walls like soft clay.",
+          timerSeconds = 60,
+          equipmentNeeded = "Mixing bowl, Spoon",
+          stepIngredients = listOf("Peanut Butter (1 cup)", "Sugar (3/4 cup)", "Egg (1)", "Salt"),
+          techniqueName = "Emulsion Dough Mixing",
+          quickTip = "Stir until no streaks of raw egg remain; the egg protein binds with peanut butter fats to bake up chewy without any flour."
+        ),
+        RecipeStep(
+          stepNumber = 3,
+          shortTitle = "Roll Balls & Fork Crisscross",
+          instruction = "Roll dough into 1-inch balls and place 2 inches apart on the sheet. Dip a fork in a tiny bit of sugar and gently press each ball twice in a crisscross pattern.",
+          visualCue = "Cookies flatten into 1/2-inch thick rounds with neat fork ridges.",
+          timerSeconds = 120,
+          beginnerAlert = "Don't skip flattening with the fork — these flourless cookies don't spread on their own in the oven!",
+          equipmentNeeded = "Fork, Baking sheet",
+          stepIngredients = emptyList(),
+          techniqueName = "Crisscross Flattening",
+          quickTip = "Dipping your fork tines in a pinch of sugar or water keeps them from sticking to the sticky dough."
+        ),
+        RecipeStep(
+          stepNumber = 4,
+          shortTitle = "Bake & Cool on Sheet",
+          instruction = "Bake for 9-10 minutes until edges turn lightly golden. Remove from oven and let them sit untouched on the hot tray for 5 full minutes to firm up!",
+          visualCue = "Centers look slightly puffy and soft right out of the oven, then settle chewy as they cool.",
+          timerSeconds = 600,
+          beginnerAlert = "They will feel super soft hot out of the oven — do NOT move them for 5 minutes or they will crumble!",
+          equipmentNeeded = "Oven mitts, Cooling tray",
+          stepIngredients = emptyList(),
+          techniqueName = "Carryover Baking",
+          quickTip = "Cookies finish setting on the warm pan after leaving the oven; pulling them out slightly pale keeps the centers soft and chewy."
+        )
+      ),
+      mistakesToAvoid = listOf(
+        "Overbaking until dark brown makes cookies hard once cooled.",
+        "Trying to lift cookies off the tray immediately before they cool for 5 minutes."
+      ),
+      whyThisWorks = "Egg proteins coagulate around sugar and peanut fats to create a naturally gluten-free, fudgy cookie structure.",
+      flavorFixers = listOf(
+        "Fold in 1/3 cup chocolate chips or sprinkle flaky sea salt on top right out of the oven."
+      ),
+      keyPantryItems = listOf("Peanut Butter", "Sugar", "Eggs", "Salt"),
+      geminiChefTip = "Gemini Insight: Just 3 pantry staples make bakery-worthy cookies. Remember to let them rest 5 minutes on the tray so they set firm!"
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_pb_banana_smoothie",
+      title = "Creamy Peanut Butter Banana Smoothie",
+      tagline = "Thick, cold, milkshake-like energy smoothie packed with protein in 3 minutes.",
+      category = RecipeCategory.NO_OVEN,
+      difficulty = Difficulty.SUPER_EASY,
+      prepTimeMinutes = 3,
+      cookTimeMinutes = 0,
+      baseServings = 1,
+      imageRes = R.drawable.img_recipe_pancakes,
+      equipment = listOf("Blender", "Measuring cup & spoons", "Tall glass"),
+      ingredients = listOf(
+        RecipeIngredient("Ripe Banana", 1.0, "large", "frozen slices make it extra thick like ice cream"),
+        RecipeIngredient("Peanut Butter", 2.0, "tbsp", "creamy"),
+        RecipeIngredient("Milk (Dairy or Almond/Oat)", 1.0, "cup", "cold"),
+        RecipeIngredient("Honey or Maple Syrup", 1.0, "tsp", "optional if banana is very ripe"),
+        RecipeIngredient("Ice Cubes", 0.5, "cup", "skip if using frozen banana"),
+        RecipeIngredient("Oats", 2.0, "tbsp", "optional for extra creaminess & staying power")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Layer Liquid First in Blender",
+          instruction = "Pour cold milk into the blender FIRST, then add peanut butter, banana chunks, oats, honey, and ice on top.",
+          visualCue = "Liquid sits at the bottom right around the blades.",
+          timerSeconds = 30,
+          beginnerAlert = "Putting peanut butter at the very bottom can glue it under the blades! Always put milk in first.",
+          equipmentNeeded = "Blender",
+          stepIngredients = listOf("Milk (1 cup)", "Peanut Butter (2 tbsp)", "Banana", "Oats", "Ice"),
+          techniqueName = "Blender Layering Order",
+          quickTip = "Always load liquids first, soft spreads in the middle, and frozen fruit/ice on top so the blades form an effortless vortex."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Blend Low to High",
+          instruction = "Start blender on LOW for 10 seconds to break up banana/ice, then ramp up to HIGH for 35 seconds until completely frothy and velvety.",
+          visualCue = "Smooth swirling vortex with zero ice rattling sounds.",
+          timerSeconds = 45,
+          equipmentNeeded = "Blender",
+          stepIngredients = emptyList(),
+          techniqueName = "Vortex Blending",
+          quickTip = "Starting slow prevents solid chunks from flying above the blades, giving you a smooth shake without needing to shake the pitcher."
+        )
+      ),
+      mistakesToAvoid = listOf(
+        "Putting ice or peanut butter in before milk, which stalls the blades."
+      ),
+      whyThisWorks = "Ripe banana pectin and peanut fats emulsify with cold milk to create a rich milkshake mouthfeel with zero added cream.",
+      flavorFixers = listOf(
+        "Add 1 tbsp cocoa powder for a chocolate-peanut butter cup shake.",
+        "Too thick? Splash 2 tbsp more milk and pulse twice."
+      ),
+      keyPantryItems = listOf("Peanut Butter", "Banana", "Milk", "Oats", "Honey / Maple Syrup"),
+      geminiChefTip = "Gemini Insight: Keep peeled, sliced ripe bananas in a freezer bag — frozen banana turns any smoothie into thick soft-serve texture!"
+    ),
+
+    AiRecipeSuggestion(
+      id = "ai_homemade_hummus",
+      title = "Velvety Homemade Garlic Lemon Hummus",
+      tagline = "Creamy, restaurant-smooth chickpea dip whipped from scratch in 5 minutes.",
+      category = RecipeCategory.NO_OVEN,
+      difficulty = Difficulty.SUPER_EASY,
+      prepTimeMinutes = 5,
+      cookTimeMinutes = 0,
+      baseServings = 4,
+      imageRes = R.drawable.img_hero_cooking,
+      equipment = listOf("Food processor or blender", "Colander / strainer", "Spatula", "Serving bowl"),
+      ingredients = listOf(
+        RecipeIngredient("Canned Chickpeas", 1.0, "can (15 oz)", "drained & rinsed, save 3 tbsp liquid"),
+        RecipeIngredient("Olive Oil", 3.0, "tbsp", "plus extra for drizzling"),
+        RecipeIngredient("Lemon Juice", 2.0, "tbsp", "freshly squeezed"),
+        RecipeIngredient("Garlic", 1.0, "clove", "peeled"),
+        RecipeIngredient("Peanut Butter or Tahini", 2.0, "tbsp", "tahini is classic; smooth unsweetened peanut butter works great in a pinch!"),
+        RecipeIngredient("Cold Water or Ice Cube", 2.0, "tbsp", "secret to fluffy whip"),
+        RecipeIngredient("Salt", 0.5, "tsp", "to taste")
+      ),
+      steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Whip Paste, Lemon & Garlic First",
+          instruction = "Blend tahini (or peanut butter), lemon juice, garlic, and salt for 45 seconds first before adding chickpeas. Scrape sides.",
+          visualCue = "Pale, thick, fluffy creamy base.",
+          timerSeconds = 45,
+          equipmentNeeded = "Food processor",
+          stepIngredients = listOf("Tahini/Peanut Butter", "Lemon", "Garlic", "Salt"),
+          techniqueName = "Acid-Whipped Base",
+          quickTip = "Blending garlic directly in lemon juice mellows raw garlic bite and whips the nut/seed paste ultra-airy before chickpeas ever touch the bowl."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Process Chickpeas Until Silky",
+          instruction = "Add drained chickpeas and olive oil. Blend for 2 full minutes, streaming in cold water 1 tablespoon at a time until completely cloud-smooth.",
+          visualCue = "No grainy bean specks remain; surface looks satiny and light.",
+          timerSeconds = 120,
+          equipmentNeeded = "Food processor, Spatula",
+          stepIngredients = listOf("Chickpeas", "Olive oil", "Cold water"),
+          techniqueName = "Cold Water Whipping",
+          quickTip = "Streaming in ice-cold water while blending emulsifies the chickpea starches and olive oil into light, mousse-like hummus."
+        )
+      ),
+      mistakesToAvoid = listOf(
+        "Stopping the processor after 20 seconds leaves hummus gritty instead of whipped."
+      ),
+      whyThisWorks = "Pre-whipping the lemon and paste breaks down garlic pungency and creates an emulsion ready to carry olive oil smoothly.",
+      flavorFixers = listOf(
+        "Serve with warm pita, carrot sticks, cucumber slices, or spread on sandwiches."
+      ),
+      keyPantryItems = listOf("Olive Oil", "Lemon", "Garlic", "Salt", "Peanut Butter"),
+      geminiChefTip = "Gemini Insight: Blending for a full 2 minutes with a splash of ice water transforms canned chickpeas into cloud-soft cafe hummus."
     )
   )
 
-  override suspend fun suggestRecipes(
-    query: String,
+  private fun normalizeSearchQuery(raw: String): String {
+    val trimmed = raw.trim().lowercase()
+    if (trimmed.isBlank()) return ""
+    val stripped = trimmed
+      .replace(Regex("""^(how\s+to\s+make|how\s+do\s+i\s+make|recipe\s+for|make\s+me|i\s+want\s+to\s+make|cook|make)\s+"""), "")
+      .replace(Regex("""\s+(recipe|from\s+scratch)$"""), "")
+      .trim()
+    return stripped.ifBlank { trimmed }
+  }
+
+  private fun scoreLocalTemplates(
+    cleanQuery: String,
+    searchTerms: List<String>,
     currentPantry: Set<String>,
     maxMinutes: Int?,
     difficulty: Difficulty?
-  ): Result<List<AiRecipeSuggestion>> {
-    // Curated AI intelligence: simulate low-latency processing
-    delay(400)
-
-    val cleanQuery = query.trim().lowercase()
-    val searchTerms = if (cleanQuery.isBlank()) {
-      emptyList()
-    } else {
-      cleanQuery.split(",", " ", ";", "&", "+")
-        .map { it.trim().lowercase() }
-        .filter { it.isNotBlank() && it.length > 1 }
-    }
-
+  ): List<Triple<AiRecipeSuggestion, Int, Int>> {
     val normalizedPantry = currentPantry.map { it.lowercase() }.toSet()
 
-    // Score and filter each recipe template
     val scoredList = libraryAiRecipes.map { template ->
       val matchedPantry = template.keyPantryItems.filter { item ->
         normalizedPantry.contains(item.lowercase())
@@ -608,52 +902,159 @@ class CuratedGeminiRecipeService(
         !normalizedPantry.contains(item.lowercase())
       }
 
-      val queryMatchScore = if (searchTerms.isEmpty()) {
+      val titleLower = template.title.lowercase()
+      val taglineLower = template.tagline.lowercase()
+
+      val queryMatchScore = if (cleanQuery.isBlank()) {
         0
       } else {
-        searchTerms.sumOf { term ->
-          var score = 0
-          if (template.title.lowercase().contains(term)) score += 10
-          if (template.tagline.lowercase().contains(term)) score += 5
+        var score = 0
+        if (titleLower == cleanQuery || titleLower == "homemade $cleanQuery" || titleLower.endsWith(" $cleanQuery")) {
+          score += 65
+        }
+        if (titleLower.contains(cleanQuery)) score += 45
+        if (taglineLower.contains(cleanQuery)) score += 20
+        if (template.keyPantryItems.any { it.lowercase() == cleanQuery }) score += 30
+
+        val termHits = searchTerms.count { term ->
+          titleLower.contains(term) ||
+              template.ingredients.any { it.name.lowercase().contains(term) } ||
+              template.keyPantryItems.any { it.lowercase().contains(term) }
+        }
+        searchTerms.forEach { term ->
+          if (titleLower.contains(term)) score += 12
+          if (taglineLower.contains(term)) score += 5
           if (template.ingredients.any { it.name.lowercase().contains(term) }) score += 8
           if (template.keyPantryItems.any { it.lowercase().contains(term) }) score += 8
-          score
         }
+        if (searchTerms.size > 1 && termHits == searchTerms.size) {
+          score += 25
+        }
+        score
       }
 
       val pantryScore = matchedPantry.size * 5
-
       val enriched = template.copy(
         matchedPantryItems = matchedPantry,
         missingIngredients = missing
       )
-
       Triple(enriched, queryMatchScore, pantryScore)
     }
 
-    // Filter by constraints
-    var filtered = scoredList.filter { (recipe, _, _) ->
+    return scoredList.filter { (recipe, _, _) ->
       val meetsTime = maxMinutes == null || recipe.totalTimeMinutes <= maxMinutes
       val meetsDifficulty = difficulty == null || recipe.difficulty == difficulty
       meetsTime && meetsDifficulty
     }
+  }
 
-    // If query was specified, prioritize query matches
-    val result = if (searchTerms.isNotEmpty()) {
-      val matching = filtered.filter { it.second > 0 }
-      if (matching.isNotEmpty()) {
-        matching.sortedWith(compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
-          .thenByDescending { it.third })
-          .map { it.first }
+  override fun suggestLocalInstant(
+    query: String,
+    currentPantry: Set<String>,
+    maxMinutes: Int?,
+    difficulty: Difficulty?
+  ): List<AiRecipeSuggestion> {
+    val cleanQuery = normalizeSearchQuery(query)
+    val searchTerms = if (cleanQuery.isBlank()) {
+      emptyList()
+    } else {
+      cleanQuery.split(",", " ", ";", "&", "+")
+        .map { it.trim().lowercase() }
+        .filter { it.isNotBlank() && it.length > 1 }
+    }
+    val filtered = scoreLocalTemplates(cleanQuery, searchTerms, currentPantry, maxMinutes, difficulty)
+    val result = if (cleanQuery.isNotBlank()) {
+      val strongMatches = filtered.filter { it.second >= 25 }
+      val partialMatches = filtered.filter { it.second in 1..24 }
+      if (strongMatches.isNotEmpty()) {
+        (strongMatches.sortedWith(
+          compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
+            .thenByDescending { it.third }
+        ) + partialMatches.sortedByDescending { it.second }).map { it.first }
       } else {
-        // Fallback or synthesize custom recipe
-        val synthesized = synthesizeDynamicRecipe(searchTerms, currentPantry)
-        listOf(synthesized) + filtered.sortedByDescending { it.third }.take(3).map { it.first }
+        val synthesized = synthesizeDynamicRecipe(cleanQuery, searchTerms, currentPantry)
+        (listOf(synthesized) + filtered.sortedWith(
+          compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
+            .thenByDescending { it.third }
+        ).take(4).map { it.first }).distinctBy { it.id }
       }
     } else {
-      // Sort primarily by pantry match score
-      filtered.sortedByDescending { it.third }
-        .map { it.first }
+      filtered.sortedByDescending { it.third }.map { it.first }
+    }
+
+    result.forEach { repository.addDynamicRecipe(it.toRecipe()) }
+    return result
+  }
+
+  override suspend fun suggestRecipes(
+    query: String,
+    currentPantry: Set<String>,
+    maxMinutes: Int?,
+    difficulty: Difficulty?
+  ): Result<List<AiRecipeSuggestion>> {
+    val cleanQuery = normalizeSearchQuery(query)
+    if (cleanQuery.isBlank()) {
+      delay(120)
+    }
+
+    val searchTerms = if (cleanQuery.isBlank()) {
+      emptyList()
+    } else {
+      cleanQuery.split(",", " ", ";", "&", "+")
+        .map { it.trim().lowercase() }
+        .filter { it.isNotBlank() && it.length > 1 }
+    }
+
+    val filtered = scoreLocalTemplates(cleanQuery, searchTerms, currentPantry, maxMinutes, difficulty)
+
+    val onlineMatches = fetchOnlineSuggestions(
+      cleanQuery = cleanQuery,
+      searchTerms = searchTerms,
+      currentPantry = currentPantry,
+      maxMinutes = maxMinutes,
+      difficulty = difficulty
+    )
+
+    val result = if (cleanQuery.isNotBlank()) {
+      val strongMatches = filtered.filter { it.second >= 25 }
+      val partialMatches = filtered.filter { it.second in 1..24 }
+
+      val combined = when {
+        strongMatches.isNotEmpty() && onlineMatches.isNotEmpty() -> {
+          val sortedStrong = strongMatches.sortedWith(
+            compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
+              .thenByDescending { it.third }
+          ).map { it.first }
+          val sortedPartial = partialMatches.sortedByDescending { it.second }.map { it.first }
+          (sortedStrong + onlineMatches + sortedPartial).distinctBy { it.id }
+        }
+        strongMatches.isNotEmpty() -> {
+          (strongMatches.sortedWith(
+            compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
+              .thenByDescending { it.third }
+          ) + partialMatches.sortedByDescending { it.second })
+            .map { it.first }
+        }
+        onlineMatches.isNotEmpty() -> {
+          val sortedPartial = partialMatches.sortedByDescending { it.second }.map { it.first }
+          (onlineMatches + sortedPartial).distinctBy { it.id }
+        }
+        else -> {
+          val synthesized = synthesizeDynamicRecipe(cleanQuery, searchTerms, currentPantry)
+          (listOf(synthesized) + filtered.sortedWith(
+            compareByDescending<Triple<AiRecipeSuggestion, Int, Int>> { it.second }
+              .thenByDescending { it.third }
+          ).take(4).map { it.first })
+        }
+      }
+      combined
+    } else {
+      val localSorted = filtered.sortedByDescending { it.third }.map { it.first }
+      if (onlineMatches.isNotEmpty()) {
+        (localSorted.take(4) + onlineMatches + localSorted.drop(4)).distinctBy { it.id }
+      } else {
+        localSorted
+      }
     }
 
     // Register into RecipeRepository so user can immediately open, scale, cook with timers, and bookmark!
@@ -664,17 +1065,461 @@ class CuratedGeminiRecipeService(
     return Result.success(result)
   }
 
+  private suspend fun fetchOnlineSuggestions(
+    cleanQuery: String,
+    searchTerms: List<String>,
+    currentPantry: Set<String>,
+    maxMinutes: Int?,
+    difficulty: Difficulty?
+  ): List<AiRecipeSuggestion> {
+    val api = mealDbApi ?: return emptyList()
+    return try {
+      val meals = mutableListOf<com.example.data.remote.MealDbItem>()
+      if (cleanQuery.isNotBlank()) {
+        val byName = api.searchMealsByName(cleanQuery).meals.orEmpty()
+        meals.addAll(byName.take(8))
+
+        // If exact phrase returned few results, also try ingredient filter on the first search term
+        if (meals.size < 3 && searchTerms.isNotEmpty()) {
+          val primaryTerm = searchTerms.first()
+          val byIngredient = api.filterMealsByIngredient(primaryTerm).meals.orEmpty().take(4)
+          val hydrated = coroutineScope {
+            byIngredient.filter { summary -> meals.none { it.idMeal == summary.idMeal } }
+              .map { summary ->
+                async {
+                  try {
+                    api.lookupMealById(summary.idMeal).meals?.firstOrNull()
+                  } catch (e: CancellationException) {
+                    throw e
+                  } catch (_: Exception) {
+                    null
+                  }
+                }
+              }.awaitAll().filterNotNull()
+          }
+          meals.addAll(hydrated)
+        }
+      } else if (currentPantry.isNotEmpty()) {
+        val primaryIngredient = currentPantry.first().lowercase()
+        val byIngredient = api.filterMealsByIngredient(primaryIngredient).meals.orEmpty().take(4)
+        val hydrated = coroutineScope {
+          byIngredient.map { summary ->
+            async {
+              try {
+                api.lookupMealById(summary.idMeal).meals?.firstOrNull()
+              } catch (e: CancellationException) {
+                throw e
+              } catch (_: Exception) {
+                null
+              }
+            }
+          }.awaitAll().filterNotNull()
+        }
+        meals.addAll(hydrated)
+      }
+
+      meals.distinctBy { it.idMeal }
+        .map { MealDbRecipeMapper.toAiSuggestion(it, currentPantry) }
+        .filter { suggestion ->
+          val meetsTime = maxMinutes == null || suggestion.totalTimeMinutes <= maxMinutes
+          val meetsDiff = difficulty == null || suggestion.difficulty == difficulty
+          meetsTime && meetsDiff
+        }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
   private fun synthesizeDynamicRecipe(
+    rawQuery: String,
     searchTerms: List<String>,
     currentPantry: Set<String>
   ): AiRecipeSuggestion {
-    val capitalizedTerms = searchTerms.joinToString(" & ") { it.replaceFirstChar { char -> char.uppercase() } }
-    val id = "ai_custom_${searchTerms.joinToString("_") { it.filter { c -> c.isLetterOrDigit() } }}"
+    val cleanDisplay = rawQuery.split(",", ";", "+", "&")
+      .joinToString(" & ") { part ->
+        part.trim().split(" ").filter { it.isNotBlank() }
+          .joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
+      }.ifBlank { "Custom Creation" }
 
+    val id = "ai_make_${rawQuery.filter { it.isLetterOrDigit() }.take(32)}"
+
+    val q = rawQuery.lowercase()
+
+    // 1. Nut / Seed Butters & Spreads (almond butter, cashew butter, hazelnut butter, sunflower butter, tahini, etc.)
+    if (q.contains("butter") && (q.contains("peanut") || q.contains("almond") || q.contains("cashew") ||
+          q.contains("hazelnut") || q.contains("walnut") || q.contains("pecan") ||
+          q.contains("pistachio") || q.contains("sunflower") || q.contains("seed") || q.contains("nut")) ||
+      q.contains("tahini") || q.contains("nutella")
+    ) {
+      val mainNut = cleanDisplay.replace("Butter", "", ignoreCase = true).trim().ifBlank { "Nut" }
+      val ingredients = listOf(
+        RecipeIngredient("Roasted $mainNut", 2.0, "cups", "unsalted preferred; warm nuts blend fastest", "Roast raw nuts at 350°F for 8-10 mins first for best flavor"),
+        RecipeIngredient("Fine Sea Salt", 0.5, "tsp", "enhances natural nuttiness"),
+        RecipeIngredient("Honey or Maple Syrup", 1.0, "tbsp", "optional natural sweetness"),
+        RecipeIngredient("Neutral Oil", 1.0, "tbsp", "optional for extra-pourable smoothness")
+      )
+      val steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Warm $mainNut Gently",
+          instruction = "If your $mainNut are cold, warm them in a dry skillet over medium-low heat for 2 minutes until fragrant so natural oils release faster.",
+          visualCue = "Warm to the touch and richly aromatic.",
+          timerSeconds = 120,
+          equipmentNeeded = "Dry skillet or oven tray",
+          stepIngredients = listOf("$mainNut (2 cups)"),
+          techniqueName = "Oil Release Warming",
+          quickTip = "Warm nuts shear into smooth butter twice as fast, protecting your blender or food processor motor."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Blend Through Clumpy Stage",
+          instruction = "Place $mainNut in food processor. Blend 2 minutes until crumbly meal turns into a thick, clumpy dough ball. Pause and scrape down the sides.",
+          visualCue = "Paste sticks into one solid ball around the blade.",
+          timerSeconds = 120,
+          beginnerAlert = "Don't add water! The clumpy ball is normal right before the oil frees up.",
+          equipmentNeeded = "Food processor, Silicone spatula",
+          stepIngredients = listOf("$mainNut"),
+          techniqueName = "Scraping & Pulsing",
+          quickTip = "Use a silicone spatula to push nut meal off the bowl walls back toward the center blades."
+        ),
+        RecipeStep(
+          stepNumber = 3,
+          shortTitle = "Process to Silky Spread & Season",
+          instruction = "Blend 2-3 more minutes until glossy and flowing. Add salt (and optional honey/oil) only AFTER it turns creamy, then blend 30 seconds.",
+          visualCue = "Smooth glossy swirl that ribbons off a spoon.",
+          timerSeconds = 180,
+          equipmentNeeded = "Food processor",
+          stepIngredients = listOf("Salt", "Honey (optional)", "Neutral oil (optional)"),
+          techniqueName = "Post-Emulsion Seasoning",
+          quickTip = "Adding liquid sweeteners after the butter becomes smooth prevents seizing or graininess."
+        )
+      )
+      return buildCustomSuggestion(
+        id = id,
+        title = "Homemade Creamy $cleanDisplay",
+        tagline = "Pure, rich $cleanDisplay made from scratch with every tool, step, and texture cue included.",
+        category = RecipeCategory.FIVE_INGREDIENTS,
+        difficulty = Difficulty.SUPER_EASY,
+        prepTime = 3,
+        cookTime = 7,
+        baseServings = 8,
+        imageRes = R.drawable.img_hero_cooking,
+        equipment = listOf("Food processor or high-speed blender", "Silicone spatula", "Clean glass storage jar"),
+        ingredients = ingredients,
+        steps = steps,
+        mistakes = listOf("Stopping during the clumpy stage instead of blending 2 minutes more.", "Adding honey or liquid before the nuts become smooth."),
+        whyWorks = "High-speed blade friction breaks open nut oil cells, naturally creating a creamy suspension.",
+        fixers = listOf("Too thick? Blend in 1 tsp neutral oil.", "Want crunch? Fold in chopped toasted nuts at the end."),
+        keyPantry = listOf(mainNut, "Salt", "Honey / Maple Syrup"),
+        currentPantry = currentPantry,
+        chefTip = "Gemini Insight: Making nut and seed spreads from scratch takes only 1-2 pantry ingredients and beats store-bought flavor every time."
+      )
+    }
+
+    // 2. Smoothies, Shakes & Drinks
+    if (q.contains("smoothie") || q.contains("shake") || q.contains("lassi") || q.contains("lemonade") || q.contains("juice") || q.contains("latte")) {
+      val ingredients = listOf(
+        RecipeIngredient(cleanDisplay.replace("Smoothie", "", ignoreCase = true).trim().ifBlank { "Fresh Fruit" }, 1.0, "cup", "frozen or chilled chunks"),
+        RecipeIngredient("Milk, Yogurt, or Cold Water", 1.0, "cup", "liquid base"),
+        RecipeIngredient("Banana or Ice Cubes", 0.5, "cup", "for creamy cold thickness"),
+        RecipeIngredient("Honey or Maple Syrup", 1.0, "tbsp", "to taste")
+      )
+      val steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Layer Liquid First",
+          instruction = "Pour your cold liquid base into the blender FIRST, followed by $cleanDisplay ingredients, sweetener, and ice/frozen fruit on top.",
+          visualCue = "Blades sit cleanly submerged in liquid.",
+          timerSeconds = 30,
+          equipmentNeeded = "Blender",
+          stepIngredients = listOf("Cold liquid", "Fruit & ice"),
+          techniqueName = "Blender Layering",
+          quickTip = "Liquids on the bottom prevent thick or frozen ingredients from jamming the blades."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Blend Until Velvet Smooth",
+          instruction = "Pulse 3 times to break ice, then blend on HIGH for 45 seconds until creamy and lump-free.",
+          visualCue = "Smooth, frothy swirl with zero rattling ice chunks.",
+          timerSeconds = 45,
+          equipmentNeeded = "Blender, Tall glass",
+          stepIngredients = emptyList(),
+          techniqueName = "Vortex Blending",
+          quickTip = "Taste right in the pitcher with a spoon before pouring — add a pinch of salt or squeeze of lemon to make fruit flavors pop!"
+        )
+      )
+      return buildCustomSuggestion(
+        id = id,
+        title = "Homemade $cleanDisplay",
+        tagline = "Refreshing, cold, made-from-scratch $cleanDisplay ready in 3 minutes.",
+        category = RecipeCategory.NO_OVEN,
+        difficulty = Difficulty.SUPER_EASY,
+        prepTime = 3,
+        cookTime = 0,
+        baseServings = 1,
+        imageRes = R.drawable.img_recipe_pancakes,
+        equipment = listOf("Blender", "Measuring cup", "Tall serving glass"),
+        ingredients = ingredients,
+        steps = steps,
+        mistakes = listOf("Adding ice before liquid stalls blender blades."),
+        whyWorks = "High-speed blending emulsifies fruit fibers and cold liquid into a smooth micro-foam.",
+        fixers = listOf("Too thick? Splash 2 tbsp cold milk or water.", "Too thin? Blend in 3 ice cubes or half a frozen banana."),
+        keyPantry = listOf("Milk", "Banana", "Honey / Maple Syrup"),
+        currentPantry = currentPantry,
+        chefTip = "Gemini Insight: Freezing ripe fruit ahead of time gives homemade smoothies an ice-cream-shop thickness without watering them down."
+      )
+    }
+
+    // 3. Baking & Desserts (cookies, brownies, cake, bread, muffins, biscuits, pie)
+    if (q.contains("cookie") || q.contains("cake") || q.contains("brownie") || q.contains("muffin") ||
+      q.contains("bread") || q.contains("biscuit") || q.contains("pie") || q.contains("scone") || q.contains("bake")
+    ) {
+      val ingredients = listOf(
+        RecipeIngredient("All-Purpose Flour", 1.5, "cups", "spooned & leveled"),
+        RecipeIngredient("Sugar (White or Brown)", 0.75, "cup", "for sweetness & golden edges"),
+        RecipeIngredient("Butter (Softened or Melted)", 0.5, "cup", "1 stick"),
+        RecipeIngredient("Eggs", 1.0, "large", "room temperature"),
+        RecipeIngredient("Milk", 0.5, "cup", "or buttermilk"),
+        RecipeIngredient("Baking Powder", 1.5, "tsp", "helps it rise light & fluffy"),
+        RecipeIngredient("Salt", 0.25, "tsp", "balances sweetness"),
+        RecipeIngredient("Flavor Highlight ($cleanDisplay)", 0.5, "cup", "your signature mix-in or spice")
+      )
+      val steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Preheat Oven & Prep Pan",
+          instruction = "Preheat oven to 350°F (175°C). Line a baking sheet or cake pan with parchment paper or lightly coat with butter.",
+          visualCue = "Oven fully heated before batter goes in.",
+          timerSeconds = 120,
+          equipmentNeeded = "Oven, Baking pan/sheet, Parchment paper",
+          stepIngredients = emptyList(),
+          techniqueName = "Preheating & Pan Prep",
+          quickTip = "Never put batter into a cold oven — proper initial heat activates baking powder immediately for a light, airy rise."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Whisk Wet & Fold Dry",
+          instruction = "Whisk butter, sugar, egg, and milk together until smooth. Gently fold in flour, baking powder, salt, and $cleanDisplay mix-ins just until no dry flour streaks remain.",
+          visualCue = "Thick, uniform batter or soft dough; stop stirring the moment flour disappears.",
+          timerSeconds = 180,
+          beginnerAlert = "Do NOT over-mix after adding flour — over-stirring makes baked goods dense and chewy like rubber.",
+          equipmentNeeded = "Mixing bowl, Whisk, Silicone spatula",
+          stepIngredients = listOf("Butter", "Sugar", "Eggs", "Milk", "Flour", "Baking Powder", "Salt"),
+          techniqueName = "Gentle Folding",
+          quickTip = "Fold gently with a spatula from the bottom up rather than beating hard once flour enters the bowl."
+        ),
+        RecipeStep(
+          stepNumber = 3,
+          shortTitle = "Bake & Toothpick Test",
+          instruction = "Bake on the middle rack for 12-22 minutes (12 mins for cookies, 20+ for muffins/cake) until golden edges pull slightly from the pan and a toothpick comes out with moist crumbs.",
+          visualCue = "Golden crust, fragrant sweet aroma, clean or moist-crumb toothpick.",
+          timerSeconds = 900,
+          equipmentNeeded = "Oven, Toothpick, Cooling rack",
+          stepIngredients = emptyList(),
+          techniqueName = "Toothpick Doneness Test",
+          quickTip = "Pull baked goods when a toothpick has a few moist crumbs — if it comes out bone-dry, carryover heat will overbake it while cooling."
+        )
+      )
+      return buildCustomSuggestion(
+        id = id,
+        title = "From-Scratch $cleanDisplay",
+        tagline = "Complete beginner baking blueprint for $cleanDisplay — every ingredient, tool, and oven cue included.",
+        category = RecipeCategory.COMFORT_CLASSICS,
+        difficulty = Difficulty.EASY,
+        prepTime = 10,
+        cookTime = 15,
+        baseServings = 8,
+        imageRes = R.drawable.img_recipe_pancakes,
+        equipment = listOf("Mixing bowls", "Whisk & spatula", "Measuring cups/spoons", "Baking pan/sheet", "Parchment paper"),
+        ingredients = ingredients,
+        steps = steps,
+        mistakes = listOf("Over-mixing batter after adding flour.", "Baking on the bottom rack which burns the underside."),
+        whyWorks = "Balancing fat (butter), structure (flour + egg), and leavening (baking powder) creates tender bakery crumb every time.",
+        fixers = listOf("Top browning too fast? Loosely tent foil over the top for the last 5 minutes."),
+        keyPantry = listOf("Flour", "Sugar", "Butter", "Eggs", "Milk", "Salt"),
+        currentPantry = currentPantry,
+        chefTip = "Gemini Insight: Spooning flour gently into your measuring cup (never scooping straight from the bag) keeps baked goods light instead of heavy."
+      )
+    }
+
+    // 4. Sauces, Dips & Condiments (mayo, ketchup, dressing, pesto, salsa, guacamole, dip, glaze, sauce)
+    if (q.contains("sauce") || q.contains("dip") || q.contains("mayo") || q.contains("pesto") ||
+      q.contains("salsa") || q.contains("guac") || q.contains("hummus") || q.contains("dressing") || q.contains("vinaigrette")
+    ) {
+      val ingredients = listOf(
+        RecipeIngredient("Base / Fresh Hero ($cleanDisplay)", 1.5, "cups", "freshly prepped or chopped"),
+        RecipeIngredient("Olive Oil or Neutral Oil", 3.0, "tbsp", "gives glossy body"),
+        RecipeIngredient("Lemon Juice or Vinegar", 1.5, "tbsp", "brightens flavor"),
+        RecipeIngredient("Garlic", 1.0, "clove", "finely minced"),
+        RecipeIngredient("Salt & Black Pepper", 0.5, "tsp", "to taste")
+      )
+      val steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Prep & Mince Aromatics",
+          instruction = "Finely mince garlic and prep your main $cleanDisplay ingredients uniformly so they blend or whisk cleanly.",
+          visualCue = "Tiny even specks with fresh bright aroma.",
+          timerSeconds = 120,
+          equipmentNeeded = "Chef knife, Cutting board",
+          stepIngredients = listOf("Garlic", "$cleanDisplay"),
+          techniqueName = "Fine Mincing",
+          quickTip = "Sprinkle a tiny pinch of salt onto chopped garlic and press with the flat side of your knife to mash it into an instant smooth paste."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Emulsify Oil & Acid",
+          instruction = "Combine main ingredients, lemon juice/vinegar, and salt in a bowl or blender. Slowly drizzle in oil while whisking or blending until thick and glossy.",
+          visualCue = "Silky uniform sauce that coats the back of a spoon without separating.",
+          timerSeconds = 120,
+          equipmentNeeded = "Blender or Whisk & Bowl, Glass jar",
+          stepIngredients = listOf("Olive Oil", "Lemon", "Salt", "Black Pepper"),
+          techniqueName = "Slow Oil Emulsification",
+          quickTip = "Drizzling oil slowly while whisking breaks droplets down small enough to stay suspended cleanly instead of pooling on top."
+        )
+      )
+      return buildCustomSuggestion(
+        id = id,
+        title = "Homemade $cleanDisplay",
+        tagline = "Fresh, vibrant from-scratch $cleanDisplay in 5 minutes with zero preservatives.",
+        category = RecipeCategory.NO_OVEN,
+        difficulty = Difficulty.SUPER_EASY,
+        prepTime = 5,
+        cookTime = 0,
+        baseServings = 4,
+        imageRes = R.drawable.img_hero_cooking,
+        equipment = listOf("Blender or mixing bowl + whisk", "Cutting board & knife", "Airtight jar"),
+        ingredients = ingredients,
+        steps = steps,
+        mistakes = listOf("Dumping all oil in at once instead of whisking/blending gradually."),
+        whyWorks = "Balancing fat, acid, and salt creates vibrant homemade condiment flavor that beats bottled versions.",
+        fixers = listOf("Too sharp/tangy? Whisk in 1/2 tsp honey or extra olive oil."),
+        keyPantry = listOf("Olive Oil", "Lemon", "Garlic", "Salt"),
+        currentPantry = currentPantry,
+        chefTip = "Gemini Insight: Homemade sauces and dips taste even better after resting 15 minutes in the fridge while flavors mingle."
+      )
+    }
+
+    // 5. Sandwiches, Burgers, Tacos, Wraps & Toasts
+    if (q.contains("sandwich") || q.contains("toast") || q.contains("burger") || q.contains("wrap") ||
+      q.contains("taco") || q.contains("burrito") || q.contains("quesadilla")
+    ) {
+      val ingredients = listOf(
+        RecipeIngredient("Bread, Tortillas, or Buns", 2.0, "pieces", "base vessel"),
+        RecipeIngredient("Main Filling ($cleanDisplay)", 1.0, "portion", "sliced or spread"),
+        RecipeIngredient("Butter or Olive Oil", 1.0, "tbsp", "for crisp golden toasting"),
+        RecipeIngredient("Cheese (Optional)", 2.0, "slices", "acts as delicious edible glue"),
+        RecipeIngredient("Salt & Black Pepper", 0.25, "tsp", "to season layers")
+      )
+      val steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Toast & Build Balanced Layers",
+          instruction = "Spread butter or brush oil on outer bread/tortilla faces. Layer your $cleanDisplay filling evenly from edge to edge so every bite has flavor.",
+          visualCue = "Even coverage to the corners without overstuffing.",
+          timerSeconds = 60,
+          equipmentNeeded = "Skillet, Spatula, Butter knife",
+          stepIngredients = listOf("Bread/Tortilla", "Butter", "$cleanDisplay"),
+          techniqueName = "Edge-to-Edge Layering",
+          quickTip = "Putting a thin layer of spread or cheese against both bread slices acts as a moisture barrier so fillings never make bread soggy."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Low-Medium Golden Griddle",
+          instruction = "Griddle in skillet over MEDIUM-LOW heat for 3 minutes per side until crisp golden brown and warm throughout.",
+          visualCue = "Audible crispy tap on the crust and warmed, melted center.",
+          timerSeconds = 300,
+          equipmentNeeded = "Skillet, Spatula",
+          stepIngredients = emptyList(),
+          techniqueName = "Gentle Griddle Press",
+          quickTip = "Press lightly with your spatula for 5 seconds right after flipping to lock layers together and crisp evenly."
+        )
+      )
+      return buildCustomSuggestion(
+        id = id,
+        title = "Golden Crisp $cleanDisplay",
+        tagline = "A hot, crispy, well-balanced $cleanDisplay built from scratch in 8 minutes.",
+        category = RecipeCategory.QUICK_15,
+        difficulty = Difficulty.SUPER_EASY,
+        prepTime = 3,
+        cookTime = 5,
+        baseServings = 1,
+        imageRes = R.drawable.img_hero_cooking,
+        equipment = listOf("Skillet or frying pan", "Spatula", "Cutting board & knife"),
+        ingredients = ingredients,
+        steps = steps,
+        mistakes = listOf("Using high stove heat which burns bread before the inside heats through."),
+        whyWorks = "Moderate contact heat browns starches into nutty crispness while warming fillings gently.",
+        fixers = listOf("Serve with a pickle, crispy chips, or quick soup."),
+        keyPantry = listOf("Bread", "Butter", "Cheese"),
+        currentPantry = currentPantry,
+        chefTip = "Gemini Insight: Letting a hot sandwich rest 60 seconds on the cutting board before slicing prevents fillings from sliding out."
+      )
+    }
+
+    // 6. Soups, Stews, Curries & Noodle Bowls
+    if (q.contains("soup") || q.contains("stew") || q.contains("curry") || q.contains("chili") || q.contains("ramen") || q.contains("broth")) {
+      val ingredients = listOf(
+        RecipeIngredient("Main Star ($cleanDisplay)", 1.5, "cups", "bite-sized pieces"),
+        RecipeIngredient("Onion", 0.5, "medium", "diced"),
+        RecipeIngredient("Garlic", 2.0, "cloves", "minced"),
+        RecipeIngredient("Olive Oil or Butter", 1.0, "tbsp", "for sautéing aromatics"),
+        RecipeIngredient("Broth or Water", 2.5, "cups", "simmering base"),
+        RecipeIngredient("Salt & Black Pepper", 0.5, "tsp", "to taste")
+      )
+      val steps = listOf(
+        RecipeStep(
+          stepNumber = 1,
+          shortTitle = "Sauté Aromatics Base",
+          instruction = "Warm oil or butter in a pot over MEDIUM heat. Sauté diced onion and garlic for 3 minutes until soft and fragrant.",
+          visualCue = "Translucent onions with sweet savory aroma.",
+          timerSeconds = 180,
+          equipmentNeeded = "Medium pot, Wooden spoon",
+          stepIngredients = listOf("Olive Oil", "Onion", "Garlic"),
+          techniqueName = "Sweating Aromatics",
+          quickTip = "Sweating onions slowly with a pinch of salt draws out moisture and builds a sweet, savory flavor foundation for any soup or curry."
+        ),
+        RecipeStep(
+          stepNumber = 2,
+          shortTitle = "Simmer Gently Until Tender",
+          instruction = "Add $cleanDisplay and broth/water. Bring to a boil, then immediately turn down to MEDIUM-LOW and simmer covered for 10 minutes until tender.",
+          visualCue = "Small gentle bubbles rising steadily; rich fragrant broth.",
+          timerSeconds = 600,
+          equipmentNeeded = "Pot with lid, Ladle",
+          stepIngredients = listOf("$cleanDisplay", "Broth/Water", "Salt", "Black Pepper"),
+          techniqueName = "Gentle Simmer",
+          quickTip = "Boiling soups hard makes proteins tough and clouds broth — keep bubbles lazy and gentle!"
+        )
+      )
+      return buildCustomSuggestion(
+        id = id,
+        title = "Cozy One-Pot $cleanDisplay",
+        tagline = "Warm, comforting homemade $cleanDisplay simmered from scratch in one pot.",
+        category = RecipeCategory.COMFORT_CLASSICS,
+        difficulty = Difficulty.EASY,
+        prepTime = 5,
+        cookTime = 15,
+        baseServings = 2,
+        imageRes = R.drawable.img_recipe_stirfry,
+        equipment = listOf("Medium soup pot with lid", "Chef knife & cutting board", "Wooden spoon & ladle"),
+        ingredients = ingredients,
+        steps = steps,
+        mistakes = listOf("Boiling violently instead of simmering gently."),
+        whyWorks = "Layering sautéed aromatics before adding liquid creates deep, rich homemade broth flavor in minutes.",
+        fixers = listOf("Too watery? Simmer uncovered 3 minutes.", "Needs brightness? Squeeze fresh lemon juice before serving."),
+        keyPantry = listOf("Onion", "Garlic", "Olive Oil", "Salt"),
+        currentPantry = currentPantry,
+        chefTip = "Gemini Insight: Always taste your broth right at the end with a clean spoon — one extra pinch of salt or splash of lemon wakes up the whole pot."
+      )
+    }
+
+    // 7. Default Smart Savory Skillet / Meal Synthesis (for any proteins, veggies, pasta, rice combos)
+    val termsForIngredients = if (searchTerms.isNotEmpty()) searchTerms else listOf(rawQuery)
     val ingredientsList = mutableListOf<RecipeIngredient>()
-    searchTerms.forEach { term ->
+    termsForIngredients.distinct().forEach { term ->
       val cap = term.replaceFirstChar { char -> char.uppercase() }
-      ingredientsList.add(RecipeIngredient(name = cap, baseAmount = 1.0, unit = "portion / cup", notes = "main fresh ingredient"))
+      ingredientsList.add(RecipeIngredient(name = cap, baseAmount = 1.0, unit = "cup / portion", notes = "prepped into bite-sized pieces"))
     }
     ingredientsList.add(RecipeIngredient(name = "Butter or Olive Oil", baseAmount = 1.5, unit = "tbsp", notes = "cooking fat"))
     ingredientsList.add(RecipeIngredient(name = "Garlic", baseAmount = 2.0, unit = "cloves", notes = "minced for aroma"))
@@ -684,18 +1529,26 @@ class CuratedGeminiRecipeService(
       RecipeStep(
         stepNumber = 1,
         shortTitle = "Prep & Dry Ingredients",
-        instruction = "Clean and slice $capitalizedTerms into uniform, bite-sized pieces. Pat dry with paper towel.",
-        visualCue = "Evenly cut pieces ensure identical cooking rates without raw or burnt spots.",
+        instruction = "Clean and cut $cleanDisplay into uniform, bite-sized pieces. Pat dry with paper towel so they brown instead of steaming.",
+        visualCue = "Evenly cut pieces ready in small piles before stove turns on (Mise en Place).",
         timerSeconds = 180,
-        beginnerAlert = "Uniform size is the #1 secret to even cooking for beginners."
+        beginnerAlert = "Uniform size is the #1 secret to even cooking for beginners.",
+        equipmentNeeded = "Cutting board, Chef knife",
+        stepIngredients = termsForIngredients.map { it.replaceFirstChar { c -> c.uppercase() } },
+        techniqueName = "Mise en Place & Pat Drying",
+        quickTip = "Dry surfaces sear golden brown cleanly; damp surfaces create steam and boil food instead of caramelizing."
       ),
       RecipeStep(
         stepNumber = 2,
         shortTitle = "Sauté with Aromatics",
-        instruction = "Melt butter or warm olive oil in your skillet over MEDIUM heat. Sauté minced garlic for 45 seconds until fragrant, then add $capitalizedTerms.",
+        instruction = "Melt butter or warm olive oil in your skillet over MEDIUM heat. Sauté minced garlic for 45 seconds until fragrant, then add $cleanDisplay.",
         visualCue = "Gentle sizzling sound with savory aroma filling the air.",
         timerSeconds = 180,
-        beginnerAlert = "Keep heat moderate so delicate ingredients don't scorch before cooking through."
+        beginnerAlert = "Keep heat moderate so delicate ingredients don't scorch before cooking through.",
+        equipmentNeeded = "Skillet, Spatula",
+        stepIngredients = listOf("Butter/Olive Oil", "Garlic"),
+        techniqueName = "Moderate Heat Sautéing",
+        quickTip = "Preheating the pan for 45 seconds before adding food prevents sticking and builds immediate sizzle."
       ),
       RecipeStep(
         stepNumber = 3,
@@ -703,35 +1556,83 @@ class CuratedGeminiRecipeService(
         instruction = "Season generously with salt and black pepper. Sauté for 3-5 minutes until tender-crisp and lightly golden on the edges.",
         visualCue = "Appetizing golden edges and tender texture.",
         timerSeconds = 240,
-        beginnerAlert = "Taste a piece before turning off the heat — adjust salt to your preference!"
+        beginnerAlert = "Taste a piece before turning off the heat — adjust salt to your preference!",
+        equipmentNeeded = "Skillet, Spatula",
+        stepIngredients = listOf("Salt", "Black Pepper"),
+        techniqueName = "Seasoning to Taste",
+        quickTip = "Finish off the heat with a squeeze of fresh lemon or grated cheese to elevate simple skillet meals instantly."
       )
     )
 
-    return AiRecipeSuggestion(
+    return buildCustomSuggestion(
       id = id,
-      title = "Pan-Sautéed $capitalizedTerms with Garlic Butter",
-      tagline = "A fast, foolproof beginner sauté highlighting your exact searched ingredients in 12 minutes.",
+      title = "Pan-Seared $cleanDisplay Skillet",
+      tagline = "A fast, foolproof beginner dish highlighting $cleanDisplay with everything needed to make it in 12 minutes.",
       category = RecipeCategory.QUICK_15,
       difficulty = Difficulty.SUPER_EASY,
-      prepTimeMinutes = 5,
-      cookTimeMinutes = 7,
+      prepTime = 5,
+      cookTime = 7,
       baseServings = 2,
       imageRes = R.drawable.img_recipe_stirfry,
-      equipment = listOf("Frying pan or skillet", "Cutting board & knife", "Spatula"),
+      equipment = listOf("Large frying pan or skillet", "Cutting board & knife", "Spatula or tongs"),
       ingredients = ingredientsList,
       steps = steps,
-      mistakesToAvoid = listOf(
+      mistakes = listOf(
         "Overcrowding the skillet produces steam instead of golden browning.",
         "Undersalting makes fresh ingredients taste bland."
       ),
-      whyThisWorks = "Infusing cooking oil with garlic creates an aromatic foundation that naturally elevates any fresh produce or protein.",
-      flavorFixers = listOf(
-        "Finish with grated parmesan, chopped fresh herbs, or a squeeze of fresh lemon."
-      ),
-      keyPantryItems = searchTerms.map { it.replaceFirstChar { c -> c.uppercase() } } + listOf("Butter", "Garlic"),
-      matchedPantryItems = searchTerms.filter { t -> currentPantry.any { p -> p.equals(t, ignoreCase = true) } },
-      missingIngredients = searchTerms.filter { t -> currentPantry.none { p -> p.equals(t, ignoreCase = true) } },
-      geminiChefTip = "Gemini Insight: Sautéing at medium heat with fat and salt extracts natural sweetness from fresh ingredients in under 8 minutes."
+      whyWorks = "Infusing cooking fat with aromatics creates an instant savory foundation that elevates fresh ingredients.",
+      fixers = listOf("Finish with grated parmesan, chopped herbs, or a squeeze of fresh lemon."),
+      keyPantry = termsForIngredients.map { it.replaceFirstChar { c -> c.uppercase() } } + listOf("Butter", "Garlic"),
+      currentPantry = currentPantry,
+      chefTip = "Gemini Insight: Sautéing at medium heat with fat and salt extracts natural sweetness from fresh ingredients in under 8 minutes."
+    )
+  }
+
+  private fun buildCustomSuggestion(
+    id: String,
+    title: String,
+    tagline: String,
+    category: RecipeCategory,
+    difficulty: Difficulty,
+    prepTime: Int,
+    cookTime: Int,
+    baseServings: Int,
+    imageRes: Int,
+    equipment: List<String>,
+    ingredients: List<RecipeIngredient>,
+    steps: List<RecipeStep>,
+    mistakes: List<String>,
+    whyWorks: String,
+    fixers: List<String>,
+    keyPantry: List<String>,
+    currentPantry: Set<String>,
+    chefTip: String
+  ): AiRecipeSuggestion {
+    val normalizedPantry = currentPantry.map { it.lowercase() }.toSet()
+    val matched = keyPantry.filter { normalizedPantry.contains(it.lowercase()) }
+    val missing = keyPantry.filter { !normalizedPantry.contains(it.lowercase()) }
+
+    return AiRecipeSuggestion(
+      id = id,
+      title = title,
+      tagline = tagline,
+      category = category,
+      difficulty = difficulty,
+      prepTimeMinutes = prepTime,
+      cookTimeMinutes = cookTime,
+      baseServings = baseServings,
+      imageRes = imageRes,
+      equipment = equipment,
+      ingredients = ingredients,
+      steps = steps,
+      mistakesToAvoid = mistakes,
+      whyThisWorks = whyWorks,
+      flavorFixers = fixers,
+      keyPantryItems = keyPantry,
+      matchedPantryItems = matched,
+      missingIngredients = missing,
+      geminiChefTip = chefTip
     )
   }
 }

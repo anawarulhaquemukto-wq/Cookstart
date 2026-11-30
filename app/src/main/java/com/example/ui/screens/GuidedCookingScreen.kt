@@ -68,10 +68,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.KitchenGlossaryTerm
 import com.example.data.model.Recipe
+import com.example.data.model.RecipeStep
 import com.example.ui.components.BeginnerTipCard
 import com.example.ui.components.GlossaryTermDialog
 import com.example.ui.components.InteractiveTimerBox
+import com.example.ui.components.QuickTipCard
+import com.example.ui.components.QuickTipTooltipOverlay
 import com.example.ui.components.StarRatingBar
+import com.example.ui.components.StepTechniquePillsRow
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.viewmodel.RecipeViewModel
@@ -92,6 +96,7 @@ fun GuidedCookingScreen(
   var currentStepIndex by remember { mutableIntStateOf(0) }
   var isCookComplete by remember { mutableStateOf(false) }
   var selectedGlossaryTerm by remember { mutableStateOf<KitchenGlossaryTerm?>(null) }
+  var activeQuickTipStep by remember { mutableStateOf<RecipeStep?>(null) }
 
   // Completion Form state
   val existingState = userStates[recipeId]
@@ -142,11 +147,14 @@ fun GuidedCookingScreen(
           }
         },
         actions = {
-          // Beginner Jargon Explainer Button
+          // Context-aware Quick Tip & Technique Overlay Button
           IconButton(
             onClick = {
-              // Open first glossary term or search
-              selectedGlossaryTerm = viewModel.repositoryRef.glossary.firstOrNull()
+              if (!isCookComplete && currentStep != null) {
+                activeQuickTipStep = currentStep
+              } else {
+                selectedGlossaryTerm = viewModel.repositoryRef.glossary.firstOrNull()
+              }
             },
             modifier = Modifier.testTag("jargon_helper_btn")
           ) {
@@ -314,6 +322,20 @@ fun GuidedCookingScreen(
               )
             }
 
+            // Interactive Technique & Quick Tip Tooltip Pills
+            StepTechniquePillsRow(
+              step = step,
+              glossary = viewModel.repositoryRef.glossary,
+              onTermClicked = { selectedGlossaryTerm = it },
+              onQuickTipClicked = { activeQuickTipStep = step }
+            )
+
+            // Dedicated Quick Tip Card
+            QuickTipCard(
+              step = step,
+              onOpenOverlay = { activeQuickTipStep = step }
+            )
+
             // Visual Cue Callout ("Look for...")
             Card(
               shape = RoundedCornerShape(12.dp),
@@ -410,6 +432,20 @@ fun GuidedCookingScreen(
     GlossaryTermDialog(
       term = term,
       onDismiss = { selectedGlossaryTerm = null }
+    )
+  }
+
+  // Quick Tip & Technique Tooltip Overlay
+  activeQuickTipStep?.let { tipStep ->
+    val textLower = "${tipStep.shortTitle} ${tipStep.instruction}".lowercase()
+    val matchedTerms = viewModel.repositoryRef.glossary.filter { term ->
+      val keyword = term.term.substringBefore(" ").substringBefore("(").trim().lowercase()
+      keyword.length >= 4 && textLower.contains(keyword)
+    }
+    QuickTipTooltipOverlay(
+      step = tipStep,
+      matchedGlossaryTerms = matchedTerms,
+      onDismiss = { activeQuickTipStep = null }
     )
   }
 }

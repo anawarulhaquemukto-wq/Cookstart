@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -47,15 +48,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,6 +71,7 @@ import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
 import com.example.ui.components.DifficultyBadge
 import com.example.ui.components.MetricChip
+import com.example.ui.components.RecipeImage
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.viewmodel.RecipeViewModel
@@ -80,18 +87,28 @@ fun HomeScreen(
   val recipes by viewModel.filteredRecipes.collectAsStateWithLifecycle()
   val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
   val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+  val onlineRecipes by viewModel.onlineHomeRecipes.collectAsStateWithLifecycle()
+  val isOnlineSearching by viewModel.isHomeOnlineSearching.collectAsStateWithLifecycle()
+  val offlineFallback by viewModel.homeSearchOfflineFallback.collectAsStateWithLifecycle()
   val userStates by viewModel.userRecipeStates.collectAsStateWithLifecycle()
+
+  val curatedIds = recipes.map { it.id }.toSet()
+  val uniqueOnlineRecipes = onlineRecipes.filter { it.id !in curatedIds }
+
+  val isSearching = searchQuery.isNotBlank()
 
   LazyColumn(
     modifier = modifier
       .fillMaxSize()
       .testTag("home_screen_list"),
-    contentPadding = PaddingValues(bottom = 80.dp),
-    verticalArrangement = Arrangement.spacedBy(16.dp)
+    contentPadding = PaddingValues(top = if (isSearching) 12.dp else 0.dp, bottom = 80.dp),
+    verticalArrangement = Arrangement.spacedBy(14.dp)
   ) {
-    // Header Banner
-    item {
-      HeroHeaderSection(onExploreGuide = onOpenKitchenGuide)
+    // Header Banner (hidden while actively searching so results appear immediately at the top)
+    if (!isSearching) {
+      item {
+        HeroHeaderSection(onExploreGuide = onOpenKitchenGuide)
+      }
     }
 
     // Search Bar
@@ -99,101 +116,104 @@ fun HomeScreen(
       SearchInputSection(
         query = searchQuery,
         onQueryChange = { viewModel.setSearchQuery(it) },
+        onSearchSubmit = { viewModel.triggerImmediateHomeSearch() },
         modifier = Modifier.padding(horizontal = 16.dp)
       )
     }
 
-    // AI Ingredient Search Banner
+    // Quick Dish Discovery Chips (search anything worldwide or from scratch)
     item {
-      Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 16.dp)
-          .clickable(onClick = onOpenSearch)
-          .testTag("home_open_ai_search_banner")
-      ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween
+      QuickDishDiscoveryRow(
+        activeQuery = searchQuery,
+        onSelectDish = { dish -> viewModel.setSearchQuery(dish) }
+      )
+    }
+
+    // AI Ingredient Search Banner & Category Filters (only when not actively searching)
+    if (!isSearching) {
+      item {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clickable(onClick = onOpenSearch)
+            .testTag("home_open_ai_search_banner")
         ) {
           Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            horizontalArrangement = Arrangement.SpaceBetween
           ) {
-            Icon(
-              imageVector = Icons.Default.AutoAwesome,
-              contentDescription = null,
-              tint = MaterialTheme.colorScheme.primary,
-              modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Column {
-              Text(
-                text = "Search by Ingredients & Gemini AI",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.weight(1f)
+            ) {
+              Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
               )
-              Text(
-                text = "Discover delicious recipes tailored to what's in your pantry",
-                fontSize = 11.sp,
-                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-              )
+              Spacer(modifier = Modifier.width(10.dp))
+              Column {
+                Text(
+                  text = "Make Anything & Pantry Search",
+                  fontSize = 13.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                  text = "Find world recipes by ingredient or create staples from scratch",
+                  fontSize = 11.sp,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                )
+              }
             }
+            Icon(
+              imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+              contentDescription = "Open ingredient search",
+              tint = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.size(18.dp)
+            )
           }
-          Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-            contentDescription = "Open ingredient search",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(18.dp)
+        }
+      }
+
+      item {
+        CategoryPillsRow(
+          selectedCategory = selectedCategory,
+          onCategorySelect = { viewModel.setCategory(it) }
+        )
+      }
+
+      item {
+        QuickBeginnerTipBar(modifier = Modifier.padding(horizontal = 16.dp))
+      }
+    }
+
+    // Curated Section Title (hide empty curated header if worldwide results exist)
+    if (recipes.isNotEmpty() || searchQuery.isBlank()) {
+      item {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(
+            text = if (searchQuery.isNotBlank()) "Beginner Essentials (${recipes.size})" else "Foolproof Beginner Recipes",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
           )
         }
       }
     }
 
-    // Category Filter Chips
-    item {
-      CategoryPillsRow(
-        selectedCategory = selectedCategory,
-        onCategorySelect = { viewModel.setCategory(it) }
-      )
-    }
-
-    // Quick Stats Bar
-    item {
-      QuickBeginnerTipBar(modifier = Modifier.padding(horizontal = 16.dp))
-    }
-
-    // Section Title
-    item {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text(
-          text = if (searchQuery.isNotBlank()) "Search Results (${recipes.size})" else "Foolproof Beginner Recipes",
-          style = MaterialTheme.typography.titleMedium,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.onBackground
-        )
-      }
-    }
-
-    // Empty state if nothing matches
-    if (recipes.isEmpty()) {
-      item {
-        EmptyRecipeState(onReset = {
-          viewModel.setSearchQuery("")
-          viewModel.setCategory(RecipeCategory.ALL)
-        })
-      }
-    } else {
+    if (recipes.isNotEmpty()) {
       items(recipes, key = { it.id }) { recipe ->
         val state = userStates[recipe.id]
         val isFav = state?.isFavorite == true
@@ -207,6 +227,69 @@ fun HomeScreen(
           onClick = { onRecipeSelected(recipe.id) },
           modifier = Modifier.padding(horizontal = 16.dp)
         )
+      }
+    }
+
+    // Worldwide & Custom Search Results Section
+    if (searchQuery.trim().length >= 2) {
+      item {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Column {
+            Text(
+              text = if (isOnlineSearching) "Searching All Recipes..." else "All Recipes for \"${searchQuery.trim()}\" (${uniqueOnlineRecipes.size})",
+              style = MaterialTheme.typography.titleMedium,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onBackground
+            )
+            if (offlineFallback) {
+              Text(
+                text = "Offline mode: showing built-in & custom beginner recipes",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+              )
+            }
+          }
+          if (isOnlineSearching) {
+            CircularProgressIndicator(
+              modifier = Modifier.size(20.dp),
+              strokeWidth = 2.dp,
+              color = MaterialTheme.colorScheme.primary
+            )
+          }
+        }
+      }
+
+      if (uniqueOnlineRecipes.isNotEmpty()) {
+        items(uniqueOnlineRecipes, key = { it.id }) { recipe ->
+          val state = userStates[recipe.id]
+          val isFav = state?.isFavorite == true
+          val isMastered = state?.isMastered == true
+
+          BeginnerRecipeCard(
+            recipe = recipe,
+            isFavorite = isFav,
+            isMastered = isMastered,
+            onFavoriteToggle = { viewModel.toggleFavorite(recipe.id) },
+            onClick = { onRecipeSelected(recipe.id) },
+            modifier = Modifier.padding(horizontal = 16.dp)
+          )
+        }
+      }
+    }
+
+    // Empty state only if both local and worldwide searches returned nothing and not loading
+    if (recipes.isEmpty() && uniqueOnlineRecipes.isEmpty() && !isOnlineSearching) {
+      item {
+        EmptyRecipeState(onReset = {
+          viewModel.setSearchQuery("")
+          viewModel.setCategory(RecipeCategory.ALL)
+        })
       }
     }
   }
@@ -281,12 +364,16 @@ private fun HeroHeaderSection(onExploreGuide: () -> Unit) {
 private fun SearchInputSection(
   query: String,
   onQueryChange: (String) -> Unit,
+  onSearchSubmit: () -> Unit,
   modifier: Modifier = Modifier
 ) {
+  val focusManager = LocalFocusManager.current
+  val keyboardController = LocalSoftwareKeyboardController.current
+
   OutlinedTextField(
     value = query,
     onValueChange = onQueryChange,
-    placeholder = { Text("Search by dish, pasta, egg, chicken, rice...") },
+    placeholder = { Text("Search ANY recipe: tacos, curry, peanut butter, pasta...", fontSize = 13.sp) },
     leadingIcon = {
       Icon(
         imageVector = Icons.Default.Search,
@@ -302,6 +389,14 @@ private fun SearchInputSection(
       }
     },
     singleLine = true,
+    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+    keyboardActions = KeyboardActions(
+      onSearch = {
+        focusManager.clearFocus()
+        keyboardController?.hide()
+        onSearchSubmit()
+      }
+    ),
     shape = RoundedCornerShape(16.dp),
     colors = OutlinedTextFieldDefaults.colors(
       focusedContainerColor = MaterialTheme.colorScheme.surface,
@@ -313,6 +408,38 @@ private fun SearchInputSection(
       .fillMaxWidth()
       .testTag("recipe_search_input")
   )
+}
+
+@Composable
+private fun QuickDishDiscoveryRow(
+  activeQuery: String,
+  onSelectDish: (String) -> Unit
+) {
+  val popularSearches = listOf(
+    "Tacos",
+    "Ramen",
+    "Peanut Butter",
+    "Curry",
+    "Lasagna",
+    "Pancakes",
+    "Chocolate Cake",
+    "Soup"
+  )
+  LazyRow(
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    contentPadding = PaddingValues(horizontal = 16.dp)
+  ) {
+    items(popularSearches) { dish ->
+      val isSelected = activeQuery.equals(dish, ignoreCase = true)
+      FilterChip(
+        selected = isSelected,
+        onClick = { onSelectDish(if (isSelected) "" else dish) },
+        label = { Text(dish, fontSize = 11.sp) },
+        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.testTag("quick_dish_chip_${dish.lowercase().replace(" ", "_")}")
+      )
+    }
+  }
 }
 
 @Composable
@@ -414,8 +541,9 @@ fun BeginnerRecipeCard(
           .fillMaxWidth()
           .height(160.dp)
       ) {
-        Image(
-          painter = painterResource(id = recipe.imageRes),
+        RecipeImage(
+          imageUrl = recipe.imageUrl,
+          fallbackRes = recipe.imageRes,
           contentDescription = recipe.title,
           contentScale = ContentScale.Crop,
           modifier = Modifier.fillMaxSize()
@@ -429,7 +557,23 @@ fun BeginnerRecipeCard(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically
         ) {
-          DifficultyBadge(difficulty = recipe.difficulty)
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            DifficultyBadge(difficulty = recipe.difficulty)
+            if (!recipe.sourceLabel.isNullOrBlank()) {
+              Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = Color.Black.copy(alpha = 0.65f)
+              ) {
+                Text(
+                  text = recipe.sourceLabel,
+                  color = Color.White,
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                )
+              }
+            }
+          }
 
           Surface(
             shape = CircleShape,

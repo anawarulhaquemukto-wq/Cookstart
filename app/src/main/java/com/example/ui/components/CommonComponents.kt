@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,8 @@ import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Pause
@@ -44,16 +48,27 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.annotation.DrawableRes
+import androidx.compose.foundation.Image
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import coil.compose.AsyncImage
 import com.example.data.model.Difficulty
 import com.example.data.model.KitchenGlossaryTerm
+import com.example.data.model.RecipeStep
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.HerbSecondaryContainer
 import com.example.ui.theme.PaprikaPrimary
@@ -380,3 +395,374 @@ fun StarRatingBar(
     }
   }
 }
+
+@Composable
+fun QuickTipCard(
+  step: RecipeStep,
+  onOpenOverlay: () -> Unit,
+  modifier: Modifier = Modifier,
+  initiallyExpanded: Boolean = true
+) {
+  val (techniqueTitle, tipBody) = step.resolvedQuickTip()
+  var isExpanded by remember(step.stepNumber) { mutableStateOf(initiallyExpanded) }
+
+  Card(
+    shape = RoundedCornerShape(14.dp),
+    colors = CardDefaults.cardColors(
+      containerColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
+    ),
+    modifier = modifier
+      .fillMaxWidth()
+      .testTag("quick_tip_card_${step.stepNumber}")
+  ) {
+    Column(modifier = Modifier.padding(14.dp)) {
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { isExpanded = !isExpanded },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.weight(1f)
+        ) {
+          Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(30.dp)
+          ) {
+            Box(contentAlignment = Alignment.Center) {
+              Icon(
+                imageVector = Icons.Default.Lightbulb,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onTertiary,
+                modifier = Modifier.size(17.dp)
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(10.dp))
+          Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.16f)
+              ) {
+                Text(
+                  text = "QUICK TIP",
+                  fontSize = 10.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = MaterialTheme.colorScheme.onTertiaryContainer,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+              }
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = techniqueTitle,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onTertiaryContainer
+              )
+            }
+          }
+        }
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+              .clickable(onClick = onOpenOverlay)
+              .testTag("quick_tip_tooltip_btn_${step.stepNumber}")
+          ) {
+            Text(
+              text = "Details",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.primary,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+          }
+          Spacer(modifier = Modifier.width(4.dp))
+          Icon(
+            imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = if (isExpanded) "Collapse tip" else "Expand tip",
+            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+      }
+
+      AnimatedVisibility(
+        visible = isExpanded,
+        enter = fadeIn(),
+        exit = fadeOut()
+      ) {
+        Column(modifier = Modifier.padding(top = 10.dp)) {
+          Text(
+            text = tipBody,
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            color = MaterialTheme.colorScheme.onTertiaryContainer
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun QuickTipTooltipOverlay(
+  step: RecipeStep,
+  matchedGlossaryTerms: List<KitchenGlossaryTerm> = emptyList(),
+  onDismiss: () -> Unit
+) {
+  val (techniqueTitle, tipBody) = step.resolvedQuickTip()
+
+  Dialog(onDismissRequest = onDismiss) {
+    Card(
+      shape = RoundedCornerShape(20.dp),
+      colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+      elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
+      modifier = Modifier
+        .fillMaxWidth()
+        .testTag("quick_tip_tooltip_overlay")
+    ) {
+      Column(modifier = Modifier.padding(20.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Surface(
+              shape = CircleShape,
+              color = MaterialTheme.colorScheme.tertiaryContainer,
+              modifier = Modifier.size(36.dp)
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                  imageVector = Icons.Default.Lightbulb,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.tertiary,
+                  modifier = Modifier.size(20.dp)
+                )
+              }
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text(
+                text = "Quick Tip • Step ${step.stepNumber}",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+              )
+              Text(
+                text = techniqueTitle,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface
+              )
+            }
+          }
+
+          IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(36.dp)
+          ) {
+            Icon(Icons.Default.Close, contentDescription = "Close Quick Tip")
+          }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Main advice block
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = tipBody,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+            modifier = Modifier.padding(14.dp)
+          )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Visual cue reminder
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+              text = "WHAT TO LOOK FOR",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Bold,
+              color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+              text = step.visualCue,
+              fontSize = 13.sp,
+              lineHeight = 18.sp,
+              color = MaterialTheme.colorScheme.onSecondaryContainer
+            )
+          }
+        }
+
+        if (matchedGlossaryTerms.isNotEmpty()) {
+          Spacer(modifier = Modifier.height(12.dp))
+          matchedGlossaryTerms.take(2).forEach { term ->
+            Surface(
+              shape = RoundedCornerShape(12.dp),
+              color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+              modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp)
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                  text = "Technique Explained: ${term.term}",
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.Bold,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                  text = term.plainDefinition,
+                  fontSize = 12.sp,
+                  lineHeight = 17.sp,
+                  color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+              }
+            }
+          }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        Button(
+          onClick = onDismiss,
+          shape = RoundedCornerShape(12.dp),
+          modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dismiss_quick_tip_overlay_btn")
+        ) {
+          Text("Got It, Back to Step", fontWeight = FontWeight.Bold)
+        }
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun StepTechniquePillsRow(
+  step: RecipeStep,
+  glossary: List<KitchenGlossaryTerm>,
+  onTermClicked: (KitchenGlossaryTerm) -> Unit,
+  onQuickTipClicked: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  val textLower = "${step.shortTitle} ${step.instruction}".lowercase()
+  val matchedTerms = glossary.filter { term ->
+    val keyword = term.term.substringBefore(" ").substringBefore("(").trim().lowercase()
+    keyword.length >= 4 && textLower.contains(keyword)
+  }
+
+  FlowRow(
+    modifier = modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp)
+  ) {
+    Surface(
+      shape = RoundedCornerShape(16.dp),
+      color = MaterialTheme.colorScheme.tertiaryContainer,
+      modifier = Modifier
+        .clickable(onClick = onQuickTipClicked)
+        .testTag("step_quick_tip_pill_${step.stepNumber}")
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.Lightbulb,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.tertiary,
+          modifier = Modifier.size(14.dp)
+        )
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+          text = "Quick Tip",
+          fontSize = 11.sp,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onTertiaryContainer
+        )
+      }
+    }
+
+    matchedTerms.forEach { term ->
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+        modifier = Modifier
+          .clickable { onTermClicked(term) }
+          .testTag("technique_pill_${term.term.replace(" ", "_")}")
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+          Icon(
+            imageVector = Icons.Default.Info,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.secondary,
+            modifier = Modifier.size(13.dp)
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text(
+            text = "What is ${term.term.substringBefore(" (")}?",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSecondaryContainer
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+fun RecipeImage(
+  imageUrl: String?,
+  @DrawableRes fallbackRes: Int,
+  contentDescription: String?,
+  modifier: Modifier = Modifier,
+  contentScale: ContentScale = ContentScale.Crop
+) {
+  if (!imageUrl.isNullOrBlank()) {
+    AsyncImage(
+      model = imageUrl,
+      contentDescription = contentDescription,
+      placeholder = painterResource(id = fallbackRes),
+      error = painterResource(id = fallbackRes),
+      contentScale = contentScale,
+      modifier = modifier
+    )
+  } else {
+    Image(
+      painter = painterResource(id = fallbackRes),
+      contentDescription = contentDescription,
+      contentScale = contentScale,
+      modifier = modifier
+    )
+  }
+}
+

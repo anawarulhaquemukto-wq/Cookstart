@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.model.Recipe
 import com.example.ui.components.DifficultyBadge
+import com.example.ui.components.RecipeImage
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.theme.WarningOrange
@@ -294,8 +295,9 @@ private fun PantryMatchRecipeCard(
         .padding(12.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
-      Image(
-        painter = painterResource(id = recipe.imageRes),
+      RecipeImage(
+        imageUrl = recipe.imageUrl,
+        fallbackRes = recipe.imageRes,
         contentDescription = recipe.title,
         contentScale = ContentScale.Crop,
         modifier = Modifier

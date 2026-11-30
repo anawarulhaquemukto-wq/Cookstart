@@ -64,9 +64,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.GroceryItem
 import com.example.data.model.Recipe
+import com.example.data.model.ShoppingAisleClassifier
+import com.example.ui.components.RecipeImage
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.viewmodel.RecipeViewModel
@@ -80,10 +93,11 @@ fun MyKitchenScreen(
 ) {
   val userStates by viewModel.userRecipeStates.collectAsStateWithLifecycle()
   val groceryItems by viewModel.groceryList.collectAsStateWithLifecycle()
+  val selectedTab by viewModel.myKitchenTabIndex.collectAsStateWithLifecycle()
   val allRecipes = viewModel.repositoryRef.allRecipes
 
-  var selectedTab by remember { mutableIntStateOf(0) }
-  val tabs = listOf("Mastered & Saved", "Grocery List (${groceryItems.size})")
+  val remainingCount = groceryItems.count { !it.isChecked }
+  val tabs = listOf("Mastered & Saved", "Shopping List ($remainingCount)")
 
   val masteredRecipes = allRecipes.filter { userStates[it.id]?.isMastered == true }
   val favoriteRecipes = allRecipes.filter { userStates[it.id]?.isFavorite == true }
@@ -171,7 +185,7 @@ fun MyKitchenScreen(
       tabs.forEachIndexed { index, title ->
         Tab(
           selected = selectedTab == index,
-          onClick = { selectedTab = index },
+          onClick = { viewModel.setMyKitchenTab(index) },
           text = {
             Text(
               text = title,
@@ -197,6 +211,7 @@ fun MyKitchenScreen(
         onToggleCheck = { viewModel.toggleGroceryItemChecked(it) },
         onDelete = { viewModel.deleteGroceryItem(it) },
         onClearChecked = { viewModel.clearCheckedGroceryItems() },
+        onClearAll = { viewModel.clearAllGroceryItems() },
         onAddItem = { name, amount -> viewModel.addCustomGroceryItem(name, amount) }
       )
     }
@@ -283,8 +298,9 @@ private fun SavedAndMasteredTab(
               modifier = Modifier.fillMaxWidth(),
               verticalAlignment = Alignment.CenterVertically
             ) {
-              Image(
-                painter = painterResource(id = recipe.imageRes),
+              RecipeImage(
+                imageUrl = recipe.imageUrl,
+                fallbackRes = recipe.imageRes,
                 contentDescription = recipe.title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
@@ -379,8 +395,9 @@ private fun SavedAndMasteredTab(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
           ) {
-            Image(
-              painter = painterResource(id = recipe.imageRes),
+            RecipeImage(
+              imageUrl = recipe.imageUrl,
+              fallbackRes = recipe.imageRes,
               contentDescription = recipe.title,
               contentScale = ContentScale.Crop,
               modifier = Modifier
@@ -407,95 +424,184 @@ private fun SavedAndMasteredTab(
   }
 }
 
+private enum class ShoppingGroupingMode(val label: String) {
+  BY_AISLE("By Aisle"),
+  BY_RECIPE("By Recipe"),
+  ALL_ITEMS("All Items")
+}
+
 @Composable
 private fun GroceryListTab(
   items: List<GroceryItem>,
   onToggleCheck: (GroceryItem) -> Unit,
   onDelete: (Long) -> Unit,
   onClearChecked: () -> Unit,
+  onClearAll: () -> Unit,
   onAddItem: (String, String) -> Unit
 ) {
+  val context = LocalContext.current
   var newItemName by remember { mutableStateOf("") }
   var newItemAmount by remember { mutableStateOf("") }
+  var groupingMode by remember { mutableStateOf(ShoppingGroupingMode.BY_AISLE) }
+  var showAddItemCard by remember(items.isEmpty()) { mutableStateOf(items.isEmpty()) }
+  var showCheckedSection by remember { mutableStateOf(true) }
+
+  val activeItems = items.filter { !it.isChecked }
+  val checkedItems = items.filter { it.isChecked }
+  val progress = if (items.isNotEmpty()) checkedItems.size.toFloat() / items.size.toFloat() else 0f
 
   LazyColumn(
     modifier = Modifier
       .fillMaxSize()
       .padding(horizontal = 16.dp),
     contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp),
-    verticalArrangement = Arrangement.spacedBy(12.dp)
+    verticalArrangement = Arrangement.spacedBy(10.dp)
   ) {
-    // Add Item Input Card
-    item {
-      Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-          Text(
-            text = "Add Shopping Item",
-            fontWeight = FontWeight.Bold,
-            fontSize = 14.sp
-          )
-          Spacer(modifier = Modifier.height(8.dp))
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-          ) {
-            OutlinedTextField(
-              value = newItemName,
-              onValueChange = { newItemName = it },
-              placeholder = { Text("Item (e.g. Eggs)") },
-              singleLine = true,
-              modifier = Modifier.weight(1f).testTag("grocery_item_name_input"),
-              shape = RoundedCornerShape(10.dp)
-            )
-            OutlinedTextField(
-              value = newItemAmount,
-              onValueChange = { newItemAmount = it },
-              placeholder = { Text("Qty (e.g. 1 dozen)") },
-              singleLine = true,
-              modifier = Modifier.width(110.dp).testTag("grocery_item_qty_input"),
-              shape = RoundedCornerShape(10.dp)
-            )
-          }
-          Spacer(modifier = Modifier.height(8.dp))
-          Button(
-            onClick = {
-              if (newItemName.isNotBlank()) {
-                onAddItem(newItemName, newItemAmount)
-                newItemName = ""
-                newItemAmount = ""
+    // In-Store Shopping Progress & Controls
+    if (items.isNotEmpty()) {
+      item {
+        Card(
+          shape = RoundedCornerShape(16.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Column {
+                Text(
+                  text = if (activeItems.isEmpty()) "All Items Checked Off!" else "In-Store Shopping Mode",
+                  fontWeight = FontWeight.ExtraBold,
+                  fontSize = 15.sp,
+                  color = if (activeItems.isEmpty()) HerbSecondary else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                  text = "${checkedItems.size} of ${items.size} items in cart • ${activeItems.size} left",
+                  fontSize = 12.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
               }
-            },
-            shape = RoundedCornerShape(10.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            modifier = Modifier.fillMaxWidth().testTag("add_grocery_item_btn")
-          ) {
-            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Add to List")
+
+              Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                IconButton(
+                  onClick = {
+                    val text = ShoppingAisleClassifier.formatStructuredChecklist(items)
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_SUBJECT, "CookStart Shopping List")
+                      putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, "Share Shopping List"))
+                  },
+                  modifier = Modifier.testTag("share_full_grocery_list_btn")
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = "Share Shopping List",
+                    tint = MaterialTheme.colorScheme.primary
+                  )
+                }
+
+                IconButton(
+                  onClick = { showAddItemCard = !showAddItemCard },
+                  modifier = Modifier.testTag("toggle_add_grocery_btn")
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Add Custom Item",
+                    tint = MaterialTheme.colorScheme.primary
+                  )
+                }
+              }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LinearProgressIndicator(
+              progress = { progress },
+              color = if (activeItems.isEmpty()) HerbSecondary else MaterialTheme.colorScheme.primary,
+              trackColor = MaterialTheme.colorScheme.surfaceVariant,
+              modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              items(ShoppingGroupingMode.values()) { mode ->
+                FilterChip(
+                  selected = groupingMode == mode,
+                  onClick = { groupingMode = mode },
+                  label = { Text(mode.label, fontSize = 11.sp) },
+                  modifier = Modifier.testTag("shopping_group_${mode.name}")
+                )
+              }
+            }
           }
         }
       }
     }
 
-    // Action Row (Clear Checked)
-    if (items.any { it.isChecked }) {
+    // Add Custom Item Input Card
+    if (showAddItemCard) {
       item {
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.End
+        Card(
+          shape = RoundedCornerShape(14.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+          modifier = Modifier.fillMaxWidth()
         ) {
-          TextButton(
-            onClick = onClearChecked,
-            modifier = Modifier.testTag("clear_checked_grocery_btn")
-          ) {
-            Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.width(4.dp))
-            Text("Clear Checked Items")
+          Column(modifier = Modifier.padding(14.dp)) {
+            Text(
+              text = "Add Shopping Item",
+              fontWeight = FontWeight.Bold,
+              fontSize = 14.sp
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+              OutlinedTextField(
+                value = newItemName,
+                onValueChange = { newItemName = it },
+                placeholder = { Text("Item (e.g. Eggs)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f).testTag("grocery_item_name_input"),
+                shape = RoundedCornerShape(10.dp)
+              )
+              OutlinedTextField(
+                value = newItemAmount,
+                onValueChange = { newItemAmount = it },
+                placeholder = { Text("Qty (e.g. 1 dozen)") },
+                singleLine = true,
+                modifier = Modifier.width(115.dp).testTag("grocery_item_qty_input"),
+                shape = RoundedCornerShape(10.dp)
+              )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(
+              onClick = {
+                if (newItemName.isNotBlank()) {
+                  onAddItem(newItemName, newItemAmount)
+                  newItemName = ""
+                  newItemAmount = ""
+                }
+              },
+              shape = RoundedCornerShape(10.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+              modifier = Modifier.fillMaxWidth().height(48.dp).testTag("add_grocery_item_btn")
+            ) {
+              Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(modifier = Modifier.width(4.dp))
+              Text("Add to List")
+            }
           }
         }
       }
@@ -520,12 +626,12 @@ private fun GroceryListTab(
             )
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-              text = "Your Grocery List is Empty",
+              text = "Your Shopping List is Empty",
               fontWeight = FontWeight.Bold,
               fontSize = 14.sp
             )
             Text(
-              text = "Add ingredients from any recipe with 1 tap or add custom items above.",
+              text = "Export ingredients from any recipe with 1 tap, organized by supermarket aisle for quick in-store shopping.",
               fontSize = 12.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -533,65 +639,231 @@ private fun GroceryListTab(
         }
       }
     } else {
-      items(items, key = { it.id }) { item ->
-        Surface(
-          shape = RoundedCornerShape(10.dp),
-          color = if (item.isChecked) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface,
-          modifier = Modifier.fillMaxWidth()
-        ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Checkbox(
-              checked = item.isChecked,
-              onCheckedChange = { onToggleCheck(item) },
-              colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
-            )
-            Column(modifier = Modifier.weight(1f)) {
-              Text(
-                text = item.name,
-                fontWeight = FontWeight.Medium,
-                fontSize = 14.sp,
-                color = if (item.isChecked) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
-              )
-              if (item.amount.isNotBlank()) {
+      // Unchecked / Active Items
+      when (groupingMode) {
+        ShoppingGroupingMode.BY_AISLE -> {
+          val grouped = ShoppingAisleClassifier.groupByAisle(activeItems)
+          grouped.forEach { (aisle, aisleItems) ->
+            item(key = "header_aisle_${aisle.name}") {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+              ) {
                 Text(
-                  text = item.amount,
-                  fontSize = 12.sp,
+                  text = aisle.displayName.uppercase(),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.ExtraBold,
+                  color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                  text = "${aisleItems.size} item${if (aisleItems.size == 1) "" else "s"}",
+                  fontSize = 11.sp,
                   color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
               }
             }
-            if (item.category.isNotBlank() && item.category != "General" && item.category != "Custom") {
-              Surface(
-                shape = RoundedCornerShape(6.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
-                modifier = Modifier.padding(end = 4.dp)
+            items(aisleItems, key = { it.id }) { item ->
+              ShoppingChecklistItemRow(
+                item = item,
+                onToggleCheck = { onToggleCheck(item) },
+                onDelete = { onDelete(item.id) }
+              )
+            }
+          }
+        }
+        ShoppingGroupingMode.BY_RECIPE -> {
+          val grouped = activeItems.groupBy { it.category.ifBlank { "Custom Items" } }
+          grouped.forEach { (groupName, groupItems) ->
+            item(key = "header_recipe_$groupName") {
+              Row(
+                modifier = Modifier
+                  .fillMaxWidth()
+                  .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
               ) {
                 Text(
-                  text = item.category,
-                  fontSize = 10.sp,
+                  text = groupName.uppercase(),
+                  fontSize = 11.sp,
+                  fontWeight = FontWeight.ExtraBold,
                   color = MaterialTheme.colorScheme.primary,
-                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                  maxLines = 1
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f)
+                )
+                Text(
+                  text = "${groupItems.size}",
+                  fontSize = 11.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
               }
             }
-            IconButton(
-              onClick = { onDelete(item.id) },
-              modifier = Modifier.size(32.dp)
-            ) {
-              Icon(
-                imageVector = Icons.Default.Delete,
-                contentDescription = "Delete",
-                tint = MaterialTheme.colorScheme.outline,
-                modifier = Modifier.size(16.dp)
+            items(groupItems, key = { it.id }) { item ->
+              ShoppingChecklistItemRow(
+                item = item,
+                onToggleCheck = { onToggleCheck(item) },
+                onDelete = { onDelete(item.id) }
               )
             }
+          }
+        }
+        ShoppingGroupingMode.ALL_ITEMS -> {
+          items(activeItems, key = { it.id }) { item ->
+            ShoppingChecklistItemRow(
+              item = item,
+              onToggleCheck = { onToggleCheck(item) },
+              onDelete = { onDelete(item.id) }
+            )
+          }
+        }
+      }
+
+      // Checked Off / In-Cart Section
+      if (checkedItems.isNotEmpty()) {
+        item(key = "in_cart_header") {
+          Spacer(modifier = Modifier.height(6.dp))
+          Row(
+            modifier = Modifier
+              .fillMaxWidth()
+              .clickable { showCheckedSection = !showCheckedSection }
+              .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              Icon(
+                imageVector = if (showCheckedSection) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = null,
+                tint = HerbSecondary,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(4.dp))
+              Text(
+                text = "IN CART (${checkedItems.size})",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = HerbSecondary
+              )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+              TextButton(
+                onClick = onClearChecked,
+                modifier = Modifier.testTag("clear_checked_grocery_btn")
+              ) {
+                Icon(Icons.Default.DeleteSweep, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Clear Checked", fontSize = 12.sp)
+              }
+            }
+          }
+        }
+
+        if (showCheckedSection) {
+          items(checkedItems, key = { "checked_${it.id}" }) { item ->
+            ShoppingChecklistItemRow(
+              item = item,
+              onToggleCheck = { onToggleCheck(item) },
+              onDelete = { onDelete(item.id) }
+            )
+          }
+        }
+      }
+
+      item(key = "clear_all_footer") {
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+          horizontalArrangement = Arrangement.Center
+        ) {
+          OutlinedButton(
+            onClick = onClearAll,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.testTag("clear_all_grocery_btn")
+          ) {
+            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Clear Entire Shopping List", fontSize = 12.sp)
           }
         }
       }
     }
   }
 }
+
+@Composable
+private fun ShoppingChecklistItemRow(
+  item: GroceryItem,
+  onToggleCheck: () -> Unit,
+  onDelete: () -> Unit
+) {
+  Surface(
+    shape = RoundedCornerShape(12.dp),
+    color = if (item.isChecked) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f) else MaterialTheme.colorScheme.surface,
+    tonalElevation = if (item.isChecked) 0.dp else 1.dp,
+    modifier = Modifier
+      .fillMaxWidth()
+      .clickable(onClick = onToggleCheck)
+      .testTag("shopping_item_row_${item.id}")
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+      verticalAlignment = Alignment.CenterVertically
+    ) {
+      Checkbox(
+        checked = item.isChecked,
+        onCheckedChange = { onToggleCheck() },
+        colors = CheckboxDefaults.colors(checkedColor = HerbSecondary),
+        modifier = Modifier.testTag("shopping_item_checkbox_${item.id}")
+      )
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = item.name,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 14.sp,
+          textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+          color = if (item.isChecked) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          if (item.amount.isNotBlank()) {
+            Text(
+              text = item.amount,
+              fontSize = 12.sp,
+              fontWeight = FontWeight.Bold,
+              textDecoration = if (item.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+              color = if (item.isChecked) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.primary
+            )
+          }
+          if (item.category.isNotBlank() && item.category != "General" && item.category != "Custom") {
+            Text(
+              text = "• ${item.category}",
+              fontSize = 11.sp,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis
+            )
+          }
+        }
+      }
+      IconButton(
+        onClick = onDelete,
+        modifier = Modifier.size(40.dp)
+      ) {
+        Icon(
+          imageVector = Icons.Default.Delete,
+          contentDescription = "Delete",
+          tint = MaterialTheme.colorScheme.outline,
+          modifier = Modifier.size(18.dp)
+        )
+      }
+    }
+  }
+}
+

@@ -7,13 +7,15 @@ import com.example.data.model.KitchenGlossaryTerm
 import com.example.data.model.KnifeCutGuide
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
+import com.example.data.model.RecipeIngredient
 import com.example.data.sample.RecipeSampleData
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import java.util.concurrent.CopyOnWriteArrayList
 
 class RecipeRepository(private val recipeDao: RecipeDao) {
 
-  private val _aiRecipes = mutableListOf<Recipe>()
+  private val _aiRecipes = CopyOnWriteArrayList<Recipe>()
 
   val allRecipes: List<Recipe>
     get() = RecipeSampleData.recipes + _aiRecipes
@@ -126,7 +128,16 @@ class RecipeRepository(private val recipeDao: RecipeDao) {
   suspend fun addGroceryItem(item: GroceryItem) = recipeDao.insertGroceryItem(item)
 
   suspend fun addIngredientsToGrocery(recipe: Recipe, multiplier: Double) {
-    val items = recipe.ingredients.map { ingredient ->
+    addSelectedIngredientsToGrocery(recipe, recipe.ingredients, multiplier)
+  }
+
+  suspend fun addSelectedIngredientsToGrocery(
+    recipe: Recipe,
+    selectedIngredients: List<RecipeIngredient>,
+    multiplier: Double
+  ) {
+    if (selectedIngredients.isEmpty()) return
+    val items = selectedIngredients.map { ingredient ->
       val formattedAmount = ingredient.formatAmount(multiplier)
       val displayAmount = if (formattedAmount.isNotBlank()) "$formattedAmount ${ingredient.unit}".trim() else ingredient.unit
       GroceryItem(
@@ -144,4 +155,6 @@ class RecipeRepository(private val recipeDao: RecipeDao) {
   suspend fun deleteGroceryItem(id: Long) = recipeDao.deleteGroceryItem(id)
 
   suspend fun clearCheckedGroceryItems() = recipeDao.clearCheckedGroceryItems()
+
+  suspend fun clearAllGroceryItems() = recipeDao.clearAllGroceryItems()
 }

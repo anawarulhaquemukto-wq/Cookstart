@@ -33,7 +33,13 @@ object RecipeSampleData {
     "Bell Pepper",
     "Broccoli",
     "Flour",
-    "Honey / Maple Syrup"
+    "Sugar",
+    "Honey / Maple Syrup",
+    "Peanuts",
+    "Peanut Butter",
+    "Oats",
+    "Banana",
+    "Lemon"
   )
 
   val recipes = listOf(
