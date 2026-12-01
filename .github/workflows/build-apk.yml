@@ -9,9 +9,18 @@ on:
     paths-ignore:
       - 'README.md'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional release tag (defaults to latest)'
+        required: false
+        default: 'latest'
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -21,11 +30,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -80,20 +89,43 @@ jobs:
           name: CookStart-APK
           path: release-assets/*
 
+      - name: Determine Release Tag
+        id: release_meta
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "title=CookStart ${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+          elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
+            echo "tag=${{ github.event.inputs.release_tag }}" >> "$GITHUB_OUTPUT"
+            echo "title=CookStart (${{ github.event.inputs.release_tag }})" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=latest" >> "$GITHUB_OUTPUT"
+            echo "title=CookStart Latest APK (v1.1.0)" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Publish APK to GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest' }}
-          name: ${{ startsWith(github.ref, 'refs/tags/') && format('CookStart {0}', github.ref_name) || 'CookStart Latest APK' }}
+          tag_name: ${{ steps.release_meta.outputs.tag }}
+          name: ${{ steps.release_meta.outputs.title }}
           body: |
-            Download **CookStart-debug.apk** (or **CookStart-release.apk** if release signing secrets are set) from the **Assets** section below to install the app on Android.
+            Download **CookStart-debug.apk** (or **CookStart-release.apk** if release signing secrets are set) from the **Assets** section below to install on Android.
 
-            - Direct download link: `https://github.com/${{ github.repository }}/releases/latest/download/CookStart-debug.apk`
-            - Built from commit: `${{ github.sha }}`
+            - **Direct Latest APK Download:** `https://github.com/${{ github.repository }}/releases/latest/download/CookStart-debug.apk`
+            - **SHA-256 Checksum:** Included in `CookStart-debug.apk.sha256`
+            - **Commit:** `${{ github.sha }}`
+
+            ### Included Features
+            - Natural Tones Material 3 cooking guide UI
+            - All-Recipe & "Make Anything" search with live worldwide recipes and from-scratch synthesis
+            - Dietary preference filters (`Vegan`, `Vegetarian`, `Gluten-Free`, `Low-Carb`, `Dairy-Free`, `High-Protein`)
+            - Serving size scaler with automatic ingredient recalculation
+            - Step-by-step guided cooking timers & beginner Quick Tips
+            - Structured aisle-organized shopping list export with in-store check-off
           files: release-assets/*
           prerelease: false
           make_latest: 'true'
-          overwrite_files: true
+          fail_on_unmatched_files: true
 
       - name: Write download link to workflow summary
         run: |
