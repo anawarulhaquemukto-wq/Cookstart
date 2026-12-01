@@ -110,6 +110,7 @@ import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
 import com.example.ui.viewmodel.RecipeViewModel
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -1035,7 +1036,7 @@ private fun ServingScalerToolCard(
             servingsMultiplier == 0.5 -> "0.5x (Half Portion)"
             servingsMultiplier == 2.0 -> "2.0x (Double Portion)"
             servingsMultiplier == 3.0 -> "3.0x (Triple Portion)"
-            else -> String.format("%.2fx Scaled", servingsMultiplier)
+            else -> String.format(Locale.US, "%.2fx Scaled", servingsMultiplier)
           }
 
           Surface(

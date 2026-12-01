@@ -24,9 +24,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Restaurant
@@ -113,7 +113,7 @@ fun GuidedCookingScreen(
 
   val totalSteps = recipe.steps.size
   val currentStep = recipe.steps.getOrNull(currentStepIndex)
-  val stepProgress = (currentStepIndex + 1).toFloat() / totalSteps.toFloat()
+  val stepProgress = if (totalSteps > 0) ((currentStepIndex + 1).toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f) else 1f
 
   Scaffold(
     topBar = {
@@ -159,7 +159,7 @@ fun GuidedCookingScreen(
             modifier = Modifier.testTag("jargon_helper_btn")
           ) {
             Icon(
-              imageVector = Icons.Default.HelpOutline,
+              imageVector = Icons.AutoMirrored.Filled.HelpOutline,
               contentDescription = "Cooking Terms Helper",
               tint = MaterialTheme.colorScheme.primary
             )

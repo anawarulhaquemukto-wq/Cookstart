@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class TimerState(
   val totalSeconds: Int = 0,
@@ -47,7 +48,7 @@ data class TimerState(
     get() {
       val mins = remainingSeconds / 60
       val secs = remainingSeconds % 60
-      return String.format("%02d:%02d", mins, secs)
+      return String.format(Locale.US, "%02d:%02d", mins, secs)
     }
 }
 

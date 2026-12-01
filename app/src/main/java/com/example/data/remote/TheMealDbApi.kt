@@ -13,31 +13,31 @@ import java.util.concurrent.TimeUnit
 
 @JsonClass(generateAdapter = true)
 data class MealDbResponse(
-  @Json(name = "meals") val meals: List<MealDbItem>? = null
+  @param:Json(name = "meals") val meals: List<MealDbItem>? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class MealDbFilterResponse(
-  @Json(name = "meals") val meals: List<MealDbFilterSummary>? = null
+  @param:Json(name = "meals") val meals: List<MealDbFilterSummary>? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class MealDbFilterSummary(
-  @Json(name = "idMeal") val idMeal: String,
-  @Json(name = "strMeal") val strMeal: String,
-  @Json(name = "strMealThumb") val strMealThumb: String? = null
+  @param:Json(name = "idMeal") val idMeal: String,
+  @param:Json(name = "strMeal") val strMeal: String,
+  @param:Json(name = "strMealThumb") val strMealThumb: String? = null
 )
 
 @JsonClass(generateAdapter = true)
 data class MealDbItem(
-  @Json(name = "idMeal") val idMeal: String,
-  @Json(name = "strMeal") val strMeal: String,
-  @Json(name = "strCategory") val strCategory: String? = null,
-  @Json(name = "strArea") val strArea: String? = null,
-  @Json(name = "strInstructions") val strInstructions: String? = null,
-  @Json(name = "strMealThumb") val strMealThumb: String? = null,
-  @Json(name = "strTags") val strTags: String? = null,
-  @Json(name = "strYoutube") val strYoutube: String? = null,
+  @param:Json(name = "idMeal") val idMeal: String,
+  @param:Json(name = "strMeal") val strMeal: String,
+  @param:Json(name = "strCategory") val strCategory: String? = null,
+  @param:Json(name = "strArea") val strArea: String? = null,
+  @param:Json(name = "strInstructions") val strInstructions: String? = null,
+  @param:Json(name = "strMealThumb") val strMealThumb: String? = null,
+  @param:Json(name = "strTags") val strTags: String? = null,
+  @param:Json(name = "strYoutube") val strYoutube: String? = null,
   val strIngredient1: String? = null,
   val strIngredient2: String? = null,
   val strIngredient3: String? = null,

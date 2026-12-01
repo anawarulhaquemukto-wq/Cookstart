@@ -1,6 +1,7 @@
 package com.example.data.model
 
 import androidx.annotation.DrawableRes
+import java.util.Locale
 
 enum class Difficulty(val label: String, val levelText: String) {
   SUPER_EASY("Super Easy", "Zero experience needed"),
@@ -46,7 +47,7 @@ data class RecipeIngredient(
     return if (fracStr != null) {
       if (whole > 0) "$whole $fracStr" else fracStr
     } else {
-      String.format("%.1f", scaled)
+      String.format(Locale.US, "%.1f", scaled)
     }
   }
 }
@@ -104,7 +105,7 @@ data class Recipe(
   val prepTimeMinutes: Int,
   val cookTimeMinutes: Int,
   val baseServings: Int,
-  @DrawableRes val imageRes: Int,
+  @param:DrawableRes val imageRes: Int,
   val equipment: List<String>,
   val ingredients: List<RecipeIngredient>,
   val steps: List<RecipeStep>,

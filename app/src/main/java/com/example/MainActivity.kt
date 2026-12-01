@@ -11,20 +11,19 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Kitchen
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.Kitchen
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,7 +35,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -62,7 +60,7 @@ sealed class AppDestination(
 ) {
   object Home : AppDestination("home", "Recipes", Icons.Filled.Restaurant, Icons.Outlined.Restaurant, "nav_tab_recipes")
   object Search : AppDestination("search", "AI Search", Icons.Filled.Search, Icons.Outlined.Search, "nav_tab_search")
-  object KitchenGuide : AppDestination("guide", "Kitchen 101", Icons.Filled.MenuBook, Icons.Outlined.MenuBook, "nav_tab_guide")
+  object KitchenGuide : AppDestination("guide", "Kitchen 101", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_tab_guide")
   object PantryMatcher : AppDestination("pantry", "Fridge Match", Icons.Filled.Kitchen, Icons.Outlined.Kitchen, "nav_tab_pantry")
   object MyKitchen : AppDestination("my_kitchen", "My Kitchen", Icons.Filled.EmojiEvents, Icons.Outlined.EmojiEvents, "nav_tab_my_kitchen")
 
