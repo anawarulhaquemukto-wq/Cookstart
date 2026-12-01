@@ -1,4 +1,4 @@
-name: Build & Publish Android APK
+name: Build & Publish CookStart APK
 
 on:
   push:
@@ -6,8 +6,6 @@ on:
       - '**'
     tags:
       - 'v*'
-    paths-ignore:
-      - 'README.md'
   workflow_dispatch:
     inputs:
       release_tag:
@@ -39,7 +37,8 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Prepare signing keystore and env
+      - name: Prepare signing keystore, env, and app version
+        id: app_meta
         run: |
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 -d debug.keystore.base64 > debug.keystore
@@ -54,6 +53,11 @@ jobs:
               touch .env
             fi
           fi
+          APP_VERSION=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n 1 | sed -E 's/.*"([^"]+)".*/\1/')
+          if [ -z "$APP_VERSION" ]; then
+            APP_VERSION="1.1.0"
+          fi
+          echo "version=$APP_VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Set up Gradle 9.3.1
         uses: gradle/actions/setup-gradle@v4
@@ -73,17 +77,32 @@ jobs:
           echo "${{ secrets.UPLOAD_KEYSTORE_BASE64 }}" | base64 -d > "${KEYSTORE_PATH}"
           gradle :app:assembleRelease --no-daemon
 
-      - name: Stage APK assets and checksums
+      - name: Stage CookStart APK release assets
         run: |
+          APP_VERSION="${{ steps.app_meta.outputs.version }}"
           mkdir -p release-assets
+
           cp app/build/outputs/apk/debug/app-debug.apk release-assets/CookStart-debug.apk
-          sha256sum release-assets/CookStart-debug.apk > release-assets/CookStart-debug.apk.sha256
+
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk release-assets/CookStart-release.apk
+            cp app/build/outputs/apk/release/app-release.apk release-assets/CookStart.apk
+            cp app/build/outputs/apk/release/app-release.apk "release-assets/CookStart-v${APP_VERSION}.apk"
             sha256sum release-assets/CookStart-release.apk > release-assets/CookStart-release.apk.sha256
+          else
+            cp app/build/outputs/apk/debug/app-debug.apk release-assets/CookStart.apk
+            cp app/build/outputs/apk/debug/app-debug.apk "release-assets/CookStart-v${APP_VERSION}.apk"
           fi
 
-      - name: Upload APK as Workflow Artifact
+          (
+            cd release-assets
+            sha256sum CookStart.apk > CookStart.apk.sha256
+            sha256sum CookStart-debug.apk > CookStart-debug.apk.sha256
+          )
+
+          ls -lh release-assets/
+
+      - name: Upload CookStart APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: CookStart-APK
@@ -92,31 +111,37 @@ jobs:
       - name: Determine Release Tag
         id: release_meta
         run: |
+          APP_VERSION="${{ steps.app_meta.outputs.version }}"
           if [[ "${{ github.ref }}" == refs/tags/* ]]; then
             echo "tag=${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
-            echo "title=CookStart ${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
+            echo "title=CookStart ${{ github.ref_name }} APK" >> "$GITHUB_OUTPUT"
           elif [[ -n "${{ github.event.inputs.release_tag }}" ]]; then
             echo "tag=${{ github.event.inputs.release_tag }}" >> "$GITHUB_OUTPUT"
-            echo "title=CookStart (${{ github.event.inputs.release_tag }})" >> "$GITHUB_OUTPUT"
+            echo "title=CookStart v${APP_VERSION} (${{ github.event.inputs.release_tag }})" >> "$GITHUB_OUTPUT"
           else
             echo "tag=latest" >> "$GITHUB_OUTPUT"
-            echo "title=CookStart Latest APK (v1.1.0)" >> "$GITHUB_OUTPUT"
+            echo "title=CookStart v${APP_VERSION} — Android APK" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Publish APK to GitHub Release Assets
+      - name: Publish CookStart APK to GitHub Release Assets
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release_meta.outputs.tag }}
           name: ${{ steps.release_meta.outputs.title }}
+          target_commitish: ${{ github.sha }}
           body: |
-            Download **CookStart-debug.apk** (or **CookStart-release.apk** if release signing secrets are set) from the **Assets** section below to install on Android.
+            ### Download CookStart for Android
 
-            - **Direct Latest APK Download:** `https://github.com/${{ github.repository }}/releases/latest/download/CookStart-debug.apk`
-            - **SHA-256 Checksum:** Included in `CookStart-debug.apk.sha256`
+            Expand **Assets** below and download **`CookStart.apk`** (or **`CookStart-v${{ steps.app_meta.outputs.version }}.apk`**) to install CookStart on your Android device.
+
+            - **Direct Latest APK Download:** `https://github.com/${{ github.repository }}/releases/latest/download/CookStart.apk`
+            - **Versioned APK:** `CookStart-v${{ steps.app_meta.outputs.version }}.apk`
+            - **Debug APK:** `CookStart-debug.apk`
+            - **SHA-256 Checksum:** `CookStart.apk.sha256`
             - **Commit:** `${{ github.sha }}`
 
             ### Included Features
-            - Natural Tones Material 3 cooking guide UI
+            - Natural Tones Material 3 beginner cooking guide UI
             - All-Recipe & "Make Anything" search with live worldwide recipes and from-scratch synthesis
             - Dietary preference filters (`Vegan`, `Vegetarian`, `Gluten-Free`, `Low-Carb`, `Dairy-Free`, `High-Protein`)
             - Serving size scaler with automatic ingredient recalculation
@@ -130,8 +155,8 @@ jobs:
       - name: Write download link to workflow summary
         run: |
           {
-            echo "## CookStart APK Ready"
+            echo "## CookStart APK Ready in Release Assets"
             echo ""
-            echo "- **GitHub Release Assets:** https://github.com/${{ github.repository }}/releases/latest"
-            echo "- **Direct APK Download:** https://github.com/${{ github.repository }}/releases/latest/download/CookStart-debug.apk"
+            echo "- **GitHub Releases Assets Page:** https://github.com/${{ github.repository }}/releases/latest"
+            echo "- **Direct APK Download (`CookStart.apk`):** https://github.com/${{ github.repository }}/releases/latest/download/CookStart.apk"
           } >> "$GITHUB_STEP_SUMMARY"
