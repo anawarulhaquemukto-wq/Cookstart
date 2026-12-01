@@ -38,3 +38,4 @@ This repository includes an automated GitHub Actions workflow (`.github/workflow
 - **Serving Size Scaler**: Automatically recalculates all ingredient quantities for any number of servings.
 - **Guided Cooking Mode & Quick Tips**: Step-by-step timers, visual cues, and expandable beginner cooking tips.
 - **Structured Shopping List**: Export scaled or missing ingredients organized by grocery aisle and check them off while shopping in-store.
+- **In-App APK Download & Share**: Tap the Download icon in the app header to save `CookStart.apk` to your phone's Downloads folder, share the APK file, or open your GitHub Releases Assets page.

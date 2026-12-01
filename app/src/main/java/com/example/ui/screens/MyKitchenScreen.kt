@@ -79,6 +79,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.GroceryItem
 import com.example.data.model.Recipe
 import com.example.data.model.ShoppingAisleClassifier
+import com.example.ui.components.ApkDownloadBottomSheet
+import com.example.ui.components.DownloadApkIconButton
 import com.example.ui.components.RecipeImage
 import com.example.ui.theme.HerbSecondary
 import com.example.ui.theme.PaprikaPrimary
@@ -102,6 +104,7 @@ fun MyKitchenScreen(
   val masteredRecipes = allRecipes.filter { userStates[it.id]?.isMastered == true }
   val favoriteRecipes = allRecipes.filter { userStates[it.id]?.isFavorite == true }
   val totalCookCount = userStates.values.sumOf { it.cookCount }
+  var showApkDownloadSheet by remember { mutableStateOf(false) }
 
   Column(
     modifier = modifier
@@ -131,7 +134,7 @@ fun MyKitchenScreen(
             }
           }
           Spacer(modifier = Modifier.width(10.dp))
-          Column {
+          Column(modifier = Modifier.weight(1f)) {
             Text(
               text = "My Beginner Kitchen Hub",
               style = MaterialTheme.typography.titleLarge,
@@ -144,6 +147,11 @@ fun MyKitchenScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )
           }
+          Spacer(modifier = Modifier.width(8.dp))
+          DownloadApkIconButton(
+            onClick = { showApkDownloadSheet = true },
+            testTag = "my_kitchen_download_apk_btn"
+          )
         }
 
         Spacer(modifier = Modifier.height(14.dp))
@@ -215,6 +223,10 @@ fun MyKitchenScreen(
         onAddItem = { name, amount -> viewModel.addCustomGroceryItem(name, amount) }
       )
     }
+  }
+
+  if (showApkDownloadSheet) {
+    ApkDownloadBottomSheet(onDismiss = { showApkDownloadSheet = false })
   }
 }
 

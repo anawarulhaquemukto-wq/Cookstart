@@ -1,0 +1,387 @@
+package com.example.ui.components
+
+import android.content.Intent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.BuildConfig
+import com.example.R
+import com.example.ui.theme.HerbSecondary
+import com.example.util.ApkDownloadHelper
+import kotlinx.coroutines.launch
+
+@Composable
+fun DownloadApkIconButton(
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+  containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+  contentColor: Color = MaterialTheme.colorScheme.primary,
+  testTag: String = "download_apk_icon_btn"
+) {
+  Surface(
+    onClick = onClick,
+    shape = CircleShape,
+    color = containerColor,
+    tonalElevation = 4.dp,
+    shadowElevation = 3.dp,
+    modifier = modifier
+      .minimumInteractiveComponentSize()
+      .size(48.dp)
+      .testTag(testTag)
+  ) {
+    Box(contentAlignment = Alignment.Center) {
+      Icon(
+        imageVector = Icons.Default.Download,
+        contentDescription = "Download CookStart APK",
+        tint = contentColor,
+        modifier = Modifier.size(22.dp)
+      )
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ApkDownloadBottomSheet(
+  onDismiss: () -> Unit
+) {
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+  var isExporting by remember { mutableStateOf(false) }
+  var statusMessage by remember { mutableStateOf<String?>(null) }
+  var isErrorStatus by remember { mutableStateOf(false) }
+  var repoInput by remember { mutableStateOf(ApkDownloadHelper.getSavedGitHubRepo(context)) }
+
+  val normalizedRepo = remember(repoInput) { ApkDownloadHelper.normalizeGitHubRepoInput(repoInput) }
+  val directApkUrl = remember(normalizedRepo) {
+    normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleaseApkUrl(it) }
+  }
+  val releasesPageUrl = remember(normalizedRepo) {
+    normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleasesPageUrl(it) }
+  }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    sheetState = sheetState,
+    containerColor = MaterialTheme.colorScheme.surface
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .verticalScroll(rememberScrollState())
+        .padding(horizontal = 20.dp)
+        .padding(bottom = 24.dp)
+        .navigationBarsPadding(),
+      verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+      // App Header
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+      ) {
+        Image(
+          painter = painterResource(id = R.drawable.img_app_icon),
+          contentDescription = "CookStart App Icon",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier
+            .size(52.dp)
+            .clip(RoundedCornerShape(14.dp))
+        )
+        Column(modifier = Modifier.weight(1f)) {
+          Text(
+            text = "Download CookStart APK",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Text(
+            text = "Version ${BuildConfig.VERSION_NAME} • Android Installer (${ApkDownloadHelper.apkFileName})",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+        }
+      }
+
+      if (statusMessage != null) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = if (isErrorStatus) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+          ) {
+            Icon(
+              imageVector = Icons.Default.CheckCircle,
+              contentDescription = null,
+              tint = if (isErrorStatus) MaterialTheme.colorScheme.error else HerbSecondary,
+              modifier = Modifier.size(18.dp)
+            )
+            Text(
+              text = statusMessage.orEmpty(),
+              fontSize = 13.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = if (isErrorStatus) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
+            )
+          }
+        }
+      }
+
+      // Direct Device APK Download / Save
+      Button(
+        onClick = {
+          if (!isExporting) {
+            scope.launch {
+              isExporting = true
+              statusMessage = null
+              val result = ApkDownloadHelper.saveApkToDownloads(context)
+              result.onSuccess { msg ->
+                isErrorStatus = false
+                statusMessage = msg
+              }.onFailure { err ->
+                isErrorStatus = true
+                statusMessage = err.localizedMessage ?: "Could not save APK to Downloads."
+              }
+              isExporting = false
+            }
+          }
+        },
+        enabled = !isExporting,
+        shape = RoundedCornerShape(14.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(52.dp)
+          .testTag("save_apk_downloads_btn")
+      ) {
+        if (isExporting) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(20.dp),
+            strokeWidth = 2.dp,
+            color = MaterialTheme.colorScheme.onPrimary
+          )
+        } else {
+          Icon(
+            imageVector = Icons.Default.Download,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp)
+          )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = if (isExporting) "Saving APK..." else "Download APK to Phone",
+          fontWeight = FontWeight.Bold,
+          fontSize = 15.sp
+        )
+      }
+
+      // Share APK File directly
+      OutlinedButton(
+        onClick = {
+          if (!isExporting) {
+            scope.launch {
+              isExporting = true
+              val shareResult = ApkDownloadHelper.createShareApkIntent(context)
+              shareResult.onSuccess { intent ->
+                context.startActivity(Intent.createChooser(intent, "Share CookStart APK"))
+              }.onFailure { err ->
+                isErrorStatus = true
+                statusMessage = err.localizedMessage ?: "Could not prepare APK for sharing."
+              }
+              isExporting = false
+            }
+          }
+        },
+        enabled = !isExporting,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(48.dp)
+          .testTag("share_apk_btn")
+      ) {
+        Icon(
+          imageVector = Icons.Default.Share,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text("Share APK Installer File", fontWeight = FontWeight.SemiBold)
+      }
+
+      // GitHub Release Assets Card
+      Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+          Text(
+            text = "GitHub Releases → Assets",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Text(
+            text = "Enter your GitHub repository (owner/repo or URL) to download CookStart.apk directly from GitHub Release Assets.",
+            fontSize = 12.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+          )
+
+          OutlinedTextField(
+            value = repoInput,
+            onValueChange = {
+              repoInput = it
+              ApkDownloadHelper.saveGitHubRepo(context, it)
+            },
+            label = { Text("GitHub repository (e.g. username/CookStart)") },
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = MaterialTheme.colorScheme.surface,
+              unfocusedContainerColor = MaterialTheme.colorScheme.surface
+            ),
+            modifier = Modifier
+              .fillMaxWidth()
+              .testTag("github_repo_input")
+          )
+
+          if (directApkUrl != null && releasesPageUrl != null) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Button(
+                onClick = {
+                  if (!ApkDownloadHelper.openBrowserUrl(context, directApkUrl)) {
+                    isErrorStatus = true
+                    statusMessage = "No browser app found to open GitHub download."
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("github_direct_apk_btn")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Download,
+                  contentDescription = null,
+                  modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("CookStart.apk", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+              }
+
+              OutlinedButton(
+                onClick = {
+                  if (!ApkDownloadHelper.openBrowserUrl(context, releasesPageUrl)) {
+                    isErrorStatus = true
+                    statusMessage = "No browser app found to open GitHub Releases."
+                  }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                  .weight(1f)
+                  .height(48.dp)
+                  .testTag("github_releases_page_btn")
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                  contentDescription = null,
+                  modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Assets Page", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+              }
+
+              IconButton(
+                onClick = {
+                  ApkDownloadHelper.copyToClipboard(context, "CookStart APK Link", directApkUrl)
+                  isErrorStatus = false
+                  statusMessage = "Copied GitHub APK download link."
+                },
+                modifier = Modifier
+                  .size(48.dp)
+                  .testTag("copy_github_apk_link_btn")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.ContentCopy,
+                  contentDescription = "Copy GitHub APK download link",
+                  tint = MaterialTheme.colorScheme.primary
+                )
+              }
+            }
+          } else {
+            Text(
+              text = "Asset path format: releases/latest/download/CookStart.apk",
+              fontSize = 11.sp,
+              fontWeight = FontWeight.Medium,
+              color = MaterialTheme.colorScheme.primary
+            )
+          }
+        }
+      }
+    }
+  }
+}

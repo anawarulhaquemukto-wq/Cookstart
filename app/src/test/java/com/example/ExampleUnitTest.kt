@@ -434,5 +434,26 @@ class ExampleUnitTest {
       repoLowCarb.all { com.example.data.model.DietaryClassifier.matchesAll(it, lowCarbFilters) }
     )
   }
+
+  @Test
+  fun testGitHubApkUrlBuilderAndRepoNormalization() {
+    val helper = com.example.util.ApkDownloadHelper
+
+    assertEquals("alice/CookStart", helper.normalizeGitHubRepoInput("alice/CookStart"))
+    assertEquals("alice/CookStart", helper.normalizeGitHubRepoInput("https://github.com/alice/CookStart"))
+    assertEquals("alice/CookStart", helper.normalizeGitHubRepoInput("https://github.com/alice/CookStart.git"))
+    assertEquals("alice/CookStart", helper.normalizeGitHubRepoInput("https://github.com/alice/CookStart/releases/latest"))
+    assertEquals(null, helper.normalizeGitHubRepoInput("invalid"))
+    assertEquals(null, helper.normalizeGitHubRepoInput(""))
+
+    assertEquals(
+      "https://github.com/alice/CookStart/releases/latest/download/CookStart.apk",
+      helper.buildGitHubReleaseApkUrl("alice/CookStart")
+    )
+    assertEquals(
+      "https://github.com/alice/CookStart/releases/latest",
+      helper.buildGitHubReleasesPageUrl("alice/CookStart")
+    )
+  }
 }
 

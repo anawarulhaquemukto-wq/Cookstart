@@ -67,13 +67,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.example.R
 import com.example.data.model.DietaryClassifier
 import com.example.data.model.DietaryPreference
 import com.example.data.model.Recipe
 import com.example.data.model.RecipeCategory
+import com.example.ui.components.ApkDownloadBottomSheet
 import com.example.ui.components.DifficultyBadge
+import com.example.ui.components.DownloadApkIconButton
 import com.example.ui.components.MetricChip
 import com.example.ui.components.RecipeImage
 import com.example.ui.theme.HerbSecondary
@@ -101,6 +106,7 @@ fun HomeScreen(
   val uniqueOnlineRecipes = onlineRecipes.filter { it.id !in curatedIds }
 
   val isSearching = searchQuery.isNotBlank()
+  var showApkDownloadSheet by remember { mutableStateOf(false) }
 
   LazyColumn(
     modifier = modifier
@@ -112,18 +118,35 @@ fun HomeScreen(
     // Header Banner (hidden while actively searching so results appear immediately at the top)
     if (!isSearching) {
       item {
-        HeroHeaderSection(onExploreGuide = onOpenKitchenGuide)
+        HeroHeaderSection(
+          onExploreGuide = onOpenKitchenGuide,
+          onOpenApkDownload = { showApkDownloadSheet = true }
+        )
       }
     }
 
-    // Search Bar
+    // Search Bar (+ quick Download APK icon when banner is collapsed during search)
     item {
-      SearchInputSection(
-        query = searchQuery,
-        onQueryChange = { viewModel.setSearchQuery(it) },
-        onSearchSubmit = { viewModel.triggerImmediateHomeSearch() },
-        modifier = Modifier.padding(horizontal = 16.dp)
-      )
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        SearchInputSection(
+          query = searchQuery,
+          onQueryChange = { viewModel.setSearchQuery(it) },
+          onSearchSubmit = { viewModel.triggerImmediateHomeSearch() },
+          modifier = Modifier.weight(1f)
+        )
+        if (isSearching) {
+          DownloadApkIconButton(
+            onClick = { showApkDownloadSheet = true },
+            testTag = "home_search_download_apk_btn"
+          )
+        }
+      }
     }
 
     // Quick Dish Discovery Chips (search anything worldwide or from scratch)
@@ -310,10 +333,16 @@ fun HomeScreen(
       }
     }
   }
+  if (showApkDownloadSheet) {
+    ApkDownloadBottomSheet(onDismiss = { showApkDownloadSheet = false })
+  }
 }
 
 @Composable
-private fun HeroHeaderSection(onExploreGuide: () -> Unit) {
+private fun HeroHeaderSection(
+  onExploreGuide: () -> Unit,
+  onOpenApkDownload: () -> Unit
+) {
   Box(
     modifier = Modifier
       .fillMaxWidth()
@@ -338,6 +367,16 @@ private fun HeroHeaderSection(onExploreGuide: () -> Unit) {
             )
           )
         )
+    )
+
+    DownloadApkIconButton(
+      onClick = onOpenApkDownload,
+      containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+      contentColor = MaterialTheme.colorScheme.primary,
+      testTag = "home_download_apk_btn",
+      modifier = Modifier
+        .align(Alignment.TopEnd)
+        .padding(12.dp)
     )
 
     Column(
