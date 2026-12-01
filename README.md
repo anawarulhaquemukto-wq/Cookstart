@@ -6,22 +6,25 @@ A beginner-friendly Android cooking guide built with Kotlin and Jetpack Compose 
 
 ## Download CookStart APK (GitHub Releases → Assets)
 
-This repository includes an automated GitHub Actions workflow (`.github/workflows/build-apk.yml`) that builds the Android installer and attaches **`CookStart.apk`** directly under **GitHub Releases → Assets** on every push or manual workflow run.
+This repository includes an automated GitHub Actions workflow (`.github/workflows/build-apk.yml`) that builds the Android installer and packages all project files under a GitHub Release named **`CookStart`** (tag `cook-start`).
 
 ### Option 1: Download from GitHub Releases → Assets
 1. Open the **Releases** section on the right sidebar of your GitHub repository.
-2. Open the latest release (**CookStart v1.1.0 — Android APK**).
-3. Expand the **Assets** section at the bottom of the release.
-4. Click **`CookStart.apk`** (or **`CookStart-v1.1.0.apk`**) to download the APK to your Android phone.
-5. Open the downloaded `.apk` file on your Android device and allow installation from unknown sources if prompted.
+2. Open the **`CookStart`** release.
+3. Expand the **Assets** section at the bottom of the release to access all files:
+   - **`CookStart.apk`** (and `CookStart-v1.1.0.apk` / `CookStart-debug.apk`) — Android installer
+   - **`CookStart-v1.1.0.aab`** — Android App Bundle
+   - **`CookStart-all-files-v1.1.0.zip`** — Complete repository source & project files archive
+   - **`README.md`**, **`CookStart.apk.sha256`**, and **`CookStart-SHA256SUMS.txt`** — Documentation & verification checksums
+4. On your Android device, open the downloaded `CookStart.apk` file and allow installation from unknown sources if prompted.
 
 > **Direct Latest Asset URL format:**
 > `https://github.com/<your-username>/<your-repo>/releases/latest/download/CookStart.apk`
 
 ### Option 2: Download from GitHub Actions Artifacts
 1. Open the **Actions** tab in your GitHub repository.
-2. Select the latest **Build & Publish CookStart APK** workflow run (or click **Run workflow** to trigger a build manually).
-3. Scroll down to **Artifacts** and download **`CookStart-APK`**.
+2. Select the latest **Build & Publish CookStart Release** workflow run (or click **Run workflow** to trigger a build manually).
+3. Scroll down to **Artifacts** and download **`CookStart-Release-Files`**.
 
 ### Option 3: Generate APK Directly in AI Studio
 1. Open the **Settings** menu in AI Studio.
