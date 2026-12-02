@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +57,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.BuildConfig
@@ -110,6 +114,9 @@ fun ApkDownloadBottomSheet(
   val normalizedRepo = remember(repoInput) { ApkDownloadHelper.normalizeGitHubRepoInput(repoInput) }
   val directApkUrl = remember(normalizedRepo) {
     normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleaseApkUrl(it) }
+  }
+  val cookStartReleaseUrl = remember(normalizedRepo) {
+    normalizedRepo?.let { ApkDownloadHelper.buildGitHubCookStartTagUrl(it) }
   }
   val releasesPageUrl = remember(normalizedRepo) {
     normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleasesPageUrl(it) }
@@ -232,37 +239,134 @@ fun ApkDownloadBottomSheet(
         )
       }
 
-      // Share APK File directly
-      OutlinedButton(
-        onClick = {
-          if (!isExporting) {
-            scope.launch {
-              isExporting = true
-              val shareResult = ApkDownloadHelper.createShareApkIntent(context)
-              shareResult.onSuccess { intent ->
-                context.startActivity(Intent.createChooser(intent, "Share CookStart APK"))
-              }.onFailure { err ->
-                isErrorStatus = true
-                statusMessage = err.localizedMessage ?: "Could not prepare APK for sharing."
+      // Share APK File & Share Download Link Row
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+      ) {
+        OutlinedButton(
+          onClick = {
+            if (!isExporting) {
+              scope.launch {
+                isExporting = true
+                val shareResult = ApkDownloadHelper.createShareApkIntent(context)
+                shareResult.onSuccess { intent ->
+                  context.startActivity(Intent.createChooser(intent, "Share CookStart APK"))
+                }.onFailure { err ->
+                  isErrorStatus = true
+                  statusMessage = err.localizedMessage ?: "Could not prepare APK for sharing."
+                }
+                isExporting = false
               }
-              isExporting = false
+            }
+          },
+          enabled = !isExporting,
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("share_apk_btn")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Share,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Share APK", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+
+        OutlinedButton(
+          onClick = {
+            val linkIntent = ApkDownloadHelper.createShareDownloadLinkIntent(normalizedRepo)
+            context.startActivity(Intent.createChooser(linkIntent, "Share CookStart Download Link"))
+          },
+          shape = RoundedCornerShape(14.dp),
+          modifier = Modifier
+            .weight(1f)
+            .height(48.dp)
+            .testTag("share_download_link_btn")
+        ) {
+          Icon(
+            imageVector = Icons.Default.Link,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp)
+          )
+          Spacer(modifier = Modifier.width(6.dp))
+          Text("Share Link", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+        }
+      }
+
+      // Clickable App Link Card (cookstart://download)
+      Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth()
+      ) {
+        Column(
+          modifier = Modifier.padding(14.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+          Text(
+            text = "Open CookStart App for Download",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+          ) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .clickable {
+                  ApkDownloadHelper.openBrowserUrl(context, ApkDownloadHelper.APP_DOWNLOAD_DEEP_LINK)
+                }
+                .testTag("open_cookstart_app_link")
+            ) {
+              Icon(
+                imageVector = Icons.Default.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(18.dp)
+              )
+              Spacer(modifier = Modifier.width(6.dp))
+              Text(
+                text = ApkDownloadHelper.APP_DOWNLOAD_DEEP_LINK,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary,
+                textDecoration = TextDecoration.Underline,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+              )
+            }
+            IconButton(
+              onClick = {
+                ApkDownloadHelper.copyToClipboard(
+                  context,
+                  "Open CookStart Download Link",
+                  ApkDownloadHelper.APP_DOWNLOAD_DEEP_LINK
+                )
+                isErrorStatus = false
+                statusMessage = "Copied app link: ${ApkDownloadHelper.APP_DOWNLOAD_DEEP_LINK}"
+              },
+              modifier = Modifier
+                .size(48.dp)
+                .testTag("copy_app_deep_link_btn")
+            ) {
+              Icon(
+                imageVector = Icons.Default.ContentCopy,
+                contentDescription = "Copy CookStart app download link",
+                tint = MaterialTheme.colorScheme.primary
+              )
             }
           }
-        },
-        enabled = !isExporting,
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(48.dp)
-          .testTag("share_apk_btn")
-      ) {
-        Icon(
-          imageVector = Icons.Default.Share,
-          contentDescription = null,
-          modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text("Share APK Installer File", fontWeight = FontWeight.SemiBold)
+        }
       }
 
       // GitHub Release Assets Card
@@ -276,13 +380,13 @@ fun ApkDownloadBottomSheet(
           verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
           Text(
-            text = "GitHub Releases → Assets",
+            text = "GitHub Releases → CookStart Assets",
             fontSize = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface
           )
           Text(
-            text = "Enter your GitHub repository (owner/repo or URL) to download CookStart.apk directly from GitHub Release Assets.",
+            text = "Enter your GitHub repository (owner/repo or URL) to open the direct CookStart.apk download link.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -305,7 +409,45 @@ fun ApkDownloadBottomSheet(
               .testTag("github_repo_input")
           )
 
-          if (directApkUrl != null && releasesPageUrl != null) {
+          if (directApkUrl != null && cookStartReleaseUrl != null && releasesPageUrl != null) {
+            // Visible clickable URL link to download CookStart.apk
+            Surface(
+              shape = RoundedCornerShape(10.dp),
+              color = MaterialTheme.colorScheme.surface,
+              modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                  if (!ApkDownloadHelper.openBrowserUrl(context, directApkUrl)) {
+                    isErrorStatus = true
+                    statusMessage = "No browser app found to open GitHub download."
+                  }
+                }
+                .testTag("github_clickable_apk_url")
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Icon(
+                  imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                  contentDescription = null,
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(16.dp)
+                )
+                Text(
+                  text = directApkUrl,
+                  fontSize = 12.sp,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MaterialTheme.colorScheme.primary,
+                  textDecoration = TextDecoration.Underline,
+                  maxLines = 2,
+                  overflow = TextOverflow.Ellipsis,
+                  modifier = Modifier.weight(1f)
+                )
+              }
+            }
+
             Row(
               modifier = Modifier.fillMaxWidth(),
               horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -335,9 +477,8 @@ fun ApkDownloadBottomSheet(
 
               OutlinedButton(
                 onClick = {
-                  if (!ApkDownloadHelper.openBrowserUrl(context, releasesPageUrl)) {
-                    isErrorStatus = true
-                    statusMessage = "No browser app found to open GitHub Releases."
+                  if (!ApkDownloadHelper.openBrowserUrl(context, cookStartReleaseUrl)) {
+                    ApkDownloadHelper.openBrowserUrl(context, releasesPageUrl)
                   }
                 },
                 shape = RoundedCornerShape(12.dp),
@@ -352,7 +493,7 @@ fun ApkDownloadBottomSheet(
                   modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Assets Page", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                Text("CookStart Assets", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
               }
 
               IconButton(
@@ -374,10 +515,23 @@ fun ApkDownloadBottomSheet(
             }
           } else {
             Text(
-              text = "Asset path format: releases/latest/download/CookStart.apk",
+              text = "Open GitHub Releases to locate your CookStart repository:",
               fontSize = 11.sp,
-              fontWeight = FontWeight.Medium,
-              color = MaterialTheme.colorScheme.primary
+              color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+              text = "https://github.com/search?q=CookStart",
+              fontSize = 12.sp,
+              fontWeight = FontWeight.SemiBold,
+              color = MaterialTheme.colorScheme.primary,
+              textDecoration = TextDecoration.Underline,
+              modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable {
+                  ApkDownloadHelper.openBrowserUrl(context, "https://github.com/search?q=CookStart")
+                }
+                .padding(vertical = 4.dp)
+                .testTag("github_search_fallback_link")
             )
           }
         }

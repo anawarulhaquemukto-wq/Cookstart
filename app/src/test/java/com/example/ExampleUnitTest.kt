@@ -454,6 +454,16 @@ class ExampleUnitTest {
       "https://github.com/alice/CookStart/releases/latest",
       helper.buildGitHubReleasesPageUrl("alice/CookStart")
     )
+    assertEquals(
+      "https://github.com/alice/CookStart/releases/tag/cook-start",
+      helper.buildGitHubCookStartTagUrl("alice/CookStart")
+    )
+    assertEquals("cookstart://download", helper.APP_DOWNLOAD_DEEP_LINK)
+    val shareWithRepo = helper.buildShareDownloadMessage("https://github.com/alice/CookStart")
+    assertTrue(shareWithRepo.contains("https://github.com/alice/CookStart/releases/latest/download/CookStart.apk"))
+    assertTrue(shareWithRepo.contains("cookstart://download"))
+    val shareWithoutRepo = helper.buildShareDownloadMessage(null)
+    assertTrue(shareWithoutRepo.contains("cookstart://download"))
   }
 }
 

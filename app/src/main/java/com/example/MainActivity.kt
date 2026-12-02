@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -27,7 +28,12 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -41,6 +47,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.ui.components.ApkDownloadBottomSheet
 import com.example.ui.screens.GuidedCookingScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.KitchenGuideScreen
@@ -50,6 +57,7 @@ import com.example.ui.screens.RecipeDetailScreen
 import com.example.ui.screens.SearchScreen
 import com.example.ui.theme.CookStartTheme
 import com.example.ui.viewmodel.RecipeViewModel
+import com.example.util.ApkDownloadHelper
 
 sealed class AppDestination(
   val route: String,
@@ -72,23 +80,48 @@ sealed class AppDestination(
 class MainActivity : ComponentActivity() {
 
   private val viewModel: RecipeViewModel by viewModels()
+  private var downloadDeepLinkTrigger by mutableIntStateOf(0)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
+    if (ApkDownloadHelper.isAppDownloadIntent(intent)) {
+      downloadDeepLinkTrigger++
+    }
     setContent {
       CookStartTheme {
-        CookStartApp(viewModel = viewModel)
+        CookStartApp(
+          viewModel = viewModel,
+          downloadDeepLinkTrigger = downloadDeepLinkTrigger
+        )
       }
+    }
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    if (ApkDownloadHelper.isAppDownloadIntent(intent)) {
+      downloadDeepLinkTrigger++
     }
   }
 }
 
 @Composable
-fun CookStartApp(viewModel: RecipeViewModel) {
+fun CookStartApp(
+  viewModel: RecipeViewModel,
+  downloadDeepLinkTrigger: Int = 0
+) {
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = navBackStackEntry?.destination?.route
+
+  var showDeepLinkDownloadSheet by remember { mutableStateOf(false) }
+  LaunchedEffect(downloadDeepLinkTrigger) {
+    if (downloadDeepLinkTrigger > 0) {
+      showDeepLinkDownloadSheet = true
+    }
+  }
 
   val isBottomBarVisible = AppDestination.bottomTabs.any { it.route == currentRoute }
 
@@ -233,5 +266,9 @@ fun CookStartApp(viewModel: RecipeViewModel) {
         )
       }
     }
+  }
+
+  if (showDeepLinkDownloadSheet) {
+    ApkDownloadBottomSheet(onDismiss = { showDeepLinkDownloadSheet = false })
   }
 }

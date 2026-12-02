@@ -18,6 +18,9 @@ import java.io.File
 
 object ApkDownloadHelper {
 
+  const val APP_DOWNLOAD_DEEP_LINK = "cookstart://download"
+  const val APP_OPEN_DEEP_LINK = "cookstart://open"
+
   private const val PREFS_NAME = "cookstart_download_prefs"
   private const val KEY_GITHUB_REPO = "github_repo_slug"
 
@@ -63,6 +66,40 @@ object ApkDownloadHelper {
 
   fun buildGitHubReleasesPageUrl(repoSlug: String): String {
     return "https://github.com/$repoSlug/releases/latest"
+  }
+
+  fun buildGitHubCookStartTagUrl(repoSlug: String): String {
+    return "https://github.com/$repoSlug/releases/tag/cook-start"
+  }
+
+  fun buildShareDownloadMessage(repoSlug: String?): String {
+    val cleanSlug = repoSlug?.let { normalizeGitHubRepoInput(it) }
+    return if (cleanSlug != null) {
+      val directApk = buildGitHubReleaseApkUrl(cleanSlug)
+      val releasePage = buildGitHubCookStartTagUrl(cleanSlug)
+      "Download CookStart for Android:\n" +
+        "Direct APK: $directApk\n" +
+        "GitHub Release (CookStart): $releasePage\n" +
+        "Open in CookStart App: $APP_DOWNLOAD_DEEP_LINK"
+    } else {
+      "Open CookStart for Android APK download:\n$APP_DOWNLOAD_DEEP_LINK"
+    }
+  }
+
+  fun createShareDownloadLinkIntent(repoSlug: String?): Intent {
+    return Intent(Intent.ACTION_SEND).apply {
+      type = "text/plain"
+      putExtra(Intent.EXTRA_SUBJECT, "Download CookStart Android App (APK)")
+      putExtra(Intent.EXTRA_TEXT, buildShareDownloadMessage(repoSlug))
+    }
+  }
+
+  fun isAppDownloadIntent(intent: Intent?): Boolean {
+    val data = intent?.data ?: return false
+    if (intent.action != Intent.ACTION_VIEW) return false
+    if (!data.scheme.equals("cookstart", ignoreCase = true)) return false
+    return data.host.equals("download", ignoreCase = true) ||
+      data.host.equals("open", ignoreCase = true)
   }
 
   suspend fun saveApkToDownloads(context: Context): Result<String> = withContext(Dispatchers.IO) {
