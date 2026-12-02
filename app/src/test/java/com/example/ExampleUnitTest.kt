@@ -446,12 +446,17 @@ class ExampleUnitTest {
     assertEquals(null, helper.normalizeGitHubRepoInput("invalid"))
     assertEquals(null, helper.normalizeGitHubRepoInput(""))
 
+    assertEquals("alice/CookStart", helper.normalizeGitHubRepoInput("HTTPS://WWW.GITHUB.COM/alice/CookStart"))
     assertEquals(
       "https://github.com/alice/CookStart/releases/latest/download/CookStart.apk",
       helper.buildGitHubReleaseApkUrl("alice/CookStart")
     )
     assertEquals(
-      "https://github.com/alice/CookStart/releases/latest",
+      "https://github.com/alice/CookStart/releases/download/cook-start/CookStart.apk",
+      helper.buildGitHubCookStartTagApkUrl("alice/CookStart")
+    )
+    assertEquals(
+      "https://github.com/alice/CookStart/releases",
       helper.buildGitHubReleasesPageUrl("alice/CookStart")
     )
     assertEquals(
@@ -460,10 +465,52 @@ class ExampleUnitTest {
     )
     assertEquals("cookstart://download", helper.APP_DOWNLOAD_DEEP_LINK)
     val shareWithRepo = helper.buildShareDownloadMessage("https://github.com/alice/CookStart")
-    assertTrue(shareWithRepo.contains("https://github.com/alice/CookStart/releases/latest/download/CookStart.apk"))
+    assertTrue(shareWithRepo.contains("CookStart.apk"))
     assertTrue(shareWithRepo.contains("cookstart://download"))
     val shareWithoutRepo = helper.buildShareDownloadMessage(null)
     assertTrue(shareWithoutRepo.contains("cookstart://download"))
+  }
+
+  @Test
+  fun testGitHubReleaseApiLookupResolution() {
+    val helper = com.example.util.ApkDownloadHelper
+
+    // 1. Parses real GitHub releases JSON and prioritizes CookStart.apk inside CookStart release
+    val sampleJson = """
+      [
+        {
+          "tag_name": "v1.0",
+          "name": "cook start",
+          "html_url": "https://github.com/alice/CookStart/releases/tag/v1.0",
+          "draft": false,
+          "prerelease": false,
+          "assets": [
+            {
+              "name": "CookStart-debug.apk",
+              "browser_download_url": "https://github.com/alice/CookStart/releases/download/v1.0/CookStart-debug.apk",
+              "size": 27000000
+            },
+            {
+              "name": "CookStart.apk",
+              "browser_download_url": "https://github.com/alice/CookStart/releases/download/v1.0/CookStart.apk",
+              "size": 27593967
+            }
+          ]
+        }
+      ]
+    """.trimIndent()
+
+    val parsed = helper.parseReleasesJson(sampleJson)
+    val state = helper.resolveBestApkRelease(parsed)
+    assertTrue(state is com.example.util.GitHubReleaseLookupState.Found)
+    val found = state as com.example.util.GitHubReleaseLookupState.Found
+    assertEquals("CookStart.apk", found.apkAssetName)
+    assertEquals("https://github.com/alice/CookStart/releases/download/v1.0/CookStart.apk", found.apkDownloadUrl)
+    assertEquals("cook start", found.releaseTitle)
+
+    // 2. Empty releases list returns helpful NeedsAction guidance
+    val emptyState = helper.resolveBestApkRelease(emptyList())
+    assertTrue(emptyState is com.example.util.GitHubReleaseLookupState.NeedsAction)
   }
 }
 

@@ -1,8 +1,8 @@
 package com.example.ui.components
 
 import android.content.Intent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +23,9 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,10 +42,13 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -65,6 +70,8 @@ import com.example.BuildConfig
 import com.example.R
 import com.example.ui.theme.HerbSecondary
 import com.example.util.ApkDownloadHelper
+import com.example.util.GitHubReleaseLookupState
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -110,17 +117,28 @@ fun ApkDownloadBottomSheet(
   var statusMessage by remember { mutableStateOf<String?>(null) }
   var isErrorStatus by remember { mutableStateOf(false) }
   var repoInput by remember { mutableStateOf(ApkDownloadHelper.getSavedGitHubRepo(context)) }
+  var refreshTrigger by remember { mutableIntStateOf(0) }
+  var releaseLookupState by remember { mutableStateOf<GitHubReleaseLookupState>(GitHubReleaseLookupState.Idle) }
 
   val normalizedRepo = remember(repoInput) { ApkDownloadHelper.normalizeGitHubRepoInput(repoInput) }
-  val directApkUrl = remember(normalizedRepo) {
-    normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleaseApkUrl(it) }
+
+  LaunchedEffect(normalizedRepo, refreshTrigger) {
+    if (normalizedRepo == null) {
+      releaseLookupState = GitHubReleaseLookupState.Idle
+    } else {
+      releaseLookupState = GitHubReleaseLookupState.Loading
+      delay(350)
+      releaseLookupState = ApkDownloadHelper.fetchGitHubApkRelease(normalizedRepo)
+    }
   }
-  val cookStartReleaseUrl = remember(normalizedRepo) {
-    normalizedRepo?.let { ApkDownloadHelper.buildGitHubCookStartTagUrl(it) }
-  }
-  val releasesPageUrl = remember(normalizedRepo) {
-    normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleasesPageUrl(it) }
-  }
+
+  val resolvedRelease = releaseLookupState as? GitHubReleaseLookupState.Found
+  val activeApkUrl = resolvedRelease?.apkDownloadUrl
+    ?: normalizedRepo?.let { ApkDownloadHelper.buildGitHubCookStartTagApkUrl(it) }
+  val activeReleasePageUrl = resolvedRelease?.releaseHtmlUrl
+    ?: normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleasesPageUrl(it) }
+  val allReleasesUrl = normalizedRepo?.let { ApkDownloadHelper.buildGitHubReleasesPageUrl(it) }
+  val actionsUrl = normalizedRepo?.let { ApkDownloadHelper.buildGitHubActionsUrl(it) }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -278,7 +296,7 @@ fun ApkDownloadBottomSheet(
 
         OutlinedButton(
           onClick = {
-            val linkIntent = ApkDownloadHelper.createShareDownloadLinkIntent(normalizedRepo)
+            val linkIntent = ApkDownloadHelper.createShareDownloadLinkIntent(normalizedRepo, activeApkUrl)
             context.startActivity(Intent.createChooser(linkIntent, "Share CookStart Download Link"))
           },
           shape = RoundedCornerShape(14.dp),
@@ -379,14 +397,36 @@ fun ApkDownloadBottomSheet(
           modifier = Modifier.padding(14.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Text(
+              text = "GitHub Releases → CookStart Assets",
+              fontSize = 14.sp,
+              fontWeight = FontWeight.ExtraBold,
+              color = MaterialTheme.colorScheme.onSurface
+            )
+            if (normalizedRepo != null) {
+              IconButton(
+                onClick = { refreshTrigger++ },
+                modifier = Modifier
+                  .size(40.dp)
+                  .testTag("refresh_github_release_btn")
+              ) {
+                Icon(
+                  imageVector = Icons.Default.Refresh,
+                  contentDescription = "Refresh GitHub Releases",
+                  tint = MaterialTheme.colorScheme.primary,
+                  modifier = Modifier.size(18.dp)
+                )
+              }
+            }
+          }
+
           Text(
-            text = "GitHub Releases → CookStart Assets",
-            fontSize = 14.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.onSurface
-          )
-          Text(
-            text = "Enter your GitHub repository (owner/repo or URL) to open the direct CookStart.apk download link.",
+            text = "Enter your GitHub repository (owner/repo or URL) to verify and open the live APK release asset.",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
           )
@@ -409,15 +449,99 @@ fun ApkDownloadBottomSheet(
               .testTag("github_repo_input")
           )
 
-          if (directApkUrl != null && cookStartReleaseUrl != null && releasesPageUrl != null) {
-            // Visible clickable URL link to download CookStart.apk
+          // Live GitHub Releases API verification status
+          when (val state = releaseLookupState) {
+            is GitHubReleaseLookupState.Loading -> {
+              Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                  text = "Checking GitHub Releases for APK assets...",
+                  fontSize = 12.sp,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+              }
+            }
+            is GitHubReleaseLookupState.Found -> {
+              val sizeText = ApkDownloadHelper.formatSizeMb(state.apkSizeBytes)
+              val details = if (sizeText.isNotBlank()) {
+                "${state.releaseTitle} (${state.tagName}) • ${state.apkAssetName} ($sizeText)"
+              } else {
+                "${state.releaseTitle} (${state.tagName}) • ${state.apkAssetName}"
+              }
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Row(
+                  modifier = Modifier.padding(10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = HerbSecondary,
+                    modifier = Modifier.size(16.dp)
+                  )
+                  Text(
+                    text = "Verified ready: $details",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                  )
+                }
+              }
+            }
+            is GitHubReleaseLookupState.NeedsAction -> {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                modifier = Modifier.fillMaxWidth()
+              ) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                  Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                  ) {
+                    Icon(
+                      imageVector = Icons.Default.Info,
+                      contentDescription = null,
+                      tint = MaterialTheme.colorScheme.tertiary,
+                      modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                      text = state.message,
+                      fontSize = 12.sp,
+                      color = MaterialTheme.colorScheme.onTertiaryContainer
+                    )
+                  }
+                  if (actionsUrl != null) {
+                    TextButton(
+                      onClick = { ApkDownloadHelper.openBrowserUrl(context, actionsUrl) },
+                      modifier = Modifier.testTag("open_github_actions_btn")
+                    ) {
+                      Text("Open GitHub Actions", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                  }
+                }
+              }
+            }
+            GitHubReleaseLookupState.Idle -> Unit
+          }
+
+          if (activeApkUrl != null && activeReleasePageUrl != null && allReleasesUrl != null) {
+            // Visible clickable URL link to download the verified APK
             Surface(
               shape = RoundedCornerShape(10.dp),
               color = MaterialTheme.colorScheme.surface,
               modifier = Modifier
                 .fillMaxWidth()
                 .clickable {
-                  if (!ApkDownloadHelper.openBrowserUrl(context, directApkUrl)) {
+                  if (!ApkDownloadHelper.openBrowserUrl(context, activeApkUrl)) {
                     isErrorStatus = true
                     statusMessage = "No browser app found to open GitHub download."
                   }
@@ -436,7 +560,7 @@ fun ApkDownloadBottomSheet(
                   modifier = Modifier.size(16.dp)
                 )
                 Text(
-                  text = directApkUrl,
+                  text = activeApkUrl,
                   fontSize = 12.sp,
                   fontWeight = FontWeight.SemiBold,
                   color = MaterialTheme.colorScheme.primary,
@@ -455,7 +579,8 @@ fun ApkDownloadBottomSheet(
             ) {
               Button(
                 onClick = {
-                  if (!ApkDownloadHelper.openBrowserUrl(context, directApkUrl)) {
+                  val target = if (resolvedRelease != null) activeApkUrl else allReleasesUrl
+                  if (!ApkDownloadHelper.openBrowserUrl(context, target)) {
                     isErrorStatus = true
                     statusMessage = "No browser app found to open GitHub download."
                   }
@@ -472,13 +597,20 @@ fun ApkDownloadBottomSheet(
                   modifier = Modifier.size(18.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("CookStart.apk", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text(
+                  text = resolvedRelease?.apkAssetName ?: "Get APK",
+                  fontWeight = FontWeight.Bold,
+                  fontSize = 13.sp,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
               }
 
               OutlinedButton(
                 onClick = {
-                  if (!ApkDownloadHelper.openBrowserUrl(context, cookStartReleaseUrl)) {
-                    ApkDownloadHelper.openBrowserUrl(context, releasesPageUrl)
+                  if (!ApkDownloadHelper.openBrowserUrl(context, allReleasesUrl)) {
+                    isErrorStatus = true
+                    statusMessage = "No browser app found to open GitHub Releases."
                   }
                 },
                 shape = RoundedCornerShape(12.dp),
@@ -493,12 +625,12 @@ fun ApkDownloadBottomSheet(
                   modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("CookStart Assets", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("All Releases", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
               }
 
               IconButton(
                 onClick = {
-                  ApkDownloadHelper.copyToClipboard(context, "CookStart APK Link", directApkUrl)
+                  ApkDownloadHelper.copyToClipboard(context, "CookStart APK Link", activeApkUrl)
                   isErrorStatus = false
                   statusMessage = "Copied GitHub APK download link."
                 },
@@ -515,7 +647,7 @@ fun ApkDownloadBottomSheet(
             }
           } else {
             Text(
-              text = "Open GitHub Releases to locate your CookStart repository:",
+              text = "Open GitHub to locate your CookStart repository or use 'Download APK to Phone' above.",
               fontSize = 11.sp,
               color = MaterialTheme.colorScheme.onSurfaceVariant
             )

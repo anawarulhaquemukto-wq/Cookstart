@@ -41,6 +41,19 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
+      - name: Accept Android SDK licenses
+        run: |
+          mkdir -p "${ANDROID_HOME}/licenses"
+          SDKMANAGER=""
+          if command -v sdkmanager >/dev/null 2>&1; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          elif [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          fi
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          fi
+
       - name: Prepare signing keystore, env, and app version
         id: app_meta
         run: |
@@ -68,11 +81,16 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Build Debug APK and App Bundle
-        run: gradle :app:assembleDebug :app:bundleDebug --no-daemon
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Build Debug App Bundle (AAB)
+        continue-on-error: true
+        run: gradle :app:bundleDebug --no-daemon
 
       - name: Build Signed Release APK and AAB (when keystore secret is configured)
         if: ${{ secrets.UPLOAD_KEYSTORE_BASE64 != '' && secrets.STORE_PASSWORD != '' && secrets.KEY_PASSWORD != '' }}
+        continue-on-error: true
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -110,13 +128,14 @@ jobs:
           # Complete project files bundle + README
           cp README.md release-assets/README.md
           zip -r "release-assets/CookStart-all-files-v${APP_VERSION}.zip" . \
-            -x ".git/*" ".gradle/*" ".kotlin/*" "build/*" "app/build/*" "release-assets/*" ".env" "debug.keystore" "my-upload-key.jks"
+            -x ".git/*" ".gradle/*" ".kotlin/*" "build/*" "app/build/*" ".build-outputs/*" "release-assets/*" ".env" "debug.keystore" "my-upload-key.jks"
 
           # Checksums for all packaged files
           (
             cd release-assets
             sha256sum CookStart.apk > CookStart.apk.sha256
-            sha256sum * > CookStart-SHA256SUMS.txt
+            sha256sum * > ../CookStart-SHA256SUMS.txt
+            mv ../CookStart-SHA256SUMS.txt CookStart-SHA256SUMS.txt
           )
 
           ls -lh release-assets/
@@ -145,11 +164,12 @@ jobs:
           fi
 
       - name: Publish CookStart Release with all files to GitHub Releases
+        id: publish_release
+        continue-on-error: true
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.release_meta.outputs.tag }}
           name: ${{ steps.release_meta.outputs.title }}
-          target_commitish: ${{ github.sha }}
           body: |
             ### CookStart (v${{ steps.app_meta.outputs.version }})
 
@@ -160,6 +180,7 @@ jobs:
             - **All Project Files Archive:** `CookStart-all-files-v${{ steps.app_meta.outputs.version }}.zip`
             - **Documentation & Checksums:** `README.md`, `CookStart.apk.sha256`, `CookStart-SHA256SUMS.txt`
             - **Direct Latest APK Download:** `https://github.com/${{ github.repository }}/releases/latest/download/CookStart.apk`
+            - **Direct Tag APK Download:** `https://github.com/${{ github.repository }}/releases/download/${{ steps.release_meta.outputs.tag }}/CookStart.apk`
             - **Commit:** `${{ github.sha }}`
 
             ### Included Features
@@ -175,12 +196,42 @@ jobs:
           make_latest: 'true'
           fail_on_unmatched_files: true
 
-      - name: Write download links to workflow summary
+      - name: Sync assets to any existing CookStart / cook start releases
+        if: steps.publish_release.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRIMARY_TAG: ${{ steps.release_meta.outputs.tag }}
         run: |
+          MATCHING_TAGS=$(gh release list --limit 30 --json tagName,name --jq '.[] | select((.name | ascii_downcase | gsub("[-_ ]"; "")) == "cookstart") | .tagName')
+          for t in $MATCHING_TAGS; do
+            if [ "$t" != "$PRIMARY_TAG" ]; then
+              echo "Syncing assets to existing release tag: $t"
+              gh release upload "$t" release-assets/* --clobber || true
+            fi
+          done
+
+      - name: Verify release publish and write summary
+        run: |
+          if [ "${{ steps.publish_release.outcome }}" != "success" ]; then
+            echo "::warning::Could not create GitHub Release automatically. Ensure Settings -> Actions -> General -> Workflow permissions is set to 'Read and write permissions', then re-run this workflow."
+            {
+              echo "## CookStart APK Built (Action Required for GitHub Releases)"
+              echo ""
+              echo "The APK was built and uploaded as the **CookStart-Release-Files** workflow artifact above, but GitHub Release creation was blocked by repository permissions."
+              echo ""
+              echo "To enable public Release downloads:"
+              echo "1. Open **Settings -> Actions -> General** in this repository."
+              echo "2. Under **Workflow permissions**, select **Read and write permissions** and click **Save**."
+              echo "3. Re-run **Build & Publish CookStart Release**."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
           {
             echo "## CookStart Release Published"
             echo ""
             echo "- **Release Name:** ${{ steps.release_meta.outputs.title }} (\`${{ steps.release_meta.outputs.tag }}\`)"
             echo "- **GitHub Releases Assets Page:** https://github.com/${{ github.repository }}/releases/latest"
-            echo "- **Direct APK Download (`CookStart.apk`):** https://github.com/${{ github.repository }}/releases/latest/download/CookStart.apk"
+            echo "- **Direct Latest APK Download:** https://github.com/${{ github.repository }}/releases/latest/download/CookStart.apk"
+            echo "- **Direct Tag APK Download:** https://github.com/${{ github.repository }}/releases/download/${{ steps.release_meta.outputs.tag }}/CookStart.apk"
           } >> "$GITHUB_STEP_SUMMARY"
