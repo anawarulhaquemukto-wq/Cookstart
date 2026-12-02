@@ -30,12 +30,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
 
-                <data
-                    android:host="download"
-                    android:scheme="cookstart" />
-                <data
-                    android:host="open"
-                    android:scheme="cookstart" />
+                <data android:scheme="cookstart" />
+                <data android:host="download" />
+                <data android:host="open" />
             </intent-filter>
         </activity>
 

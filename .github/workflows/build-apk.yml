@@ -202,7 +202,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PRIMARY_TAG: ${{ steps.release_meta.outputs.tag }}
         run: |
-          MATCHING_TAGS=$(gh release list --limit 30 --json tagName,name --jq '.[] | select((.name | ascii_downcase | gsub("[-_ ]"; "")) == "cookstart") | .tagName')
+          MATCHING_TAGS=$(gh release list --limit 30 --json tagName,name --jq '.[] | select((.name | ascii_downcase | gsub("[-_ ]"; "")) == "cookstart") | .tagName' || true)
           for t in $MATCHING_TAGS; do
             if [ "$t" != "$PRIMARY_TAG" ]; then
               echo "Syncing assets to existing release tag: $t"
